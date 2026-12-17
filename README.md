@@ -37,6 +37,28 @@ npm run check:win
 
 ## 打包（Windows）
 
+### 方式一：在 macOS 上本地交叉编译（推荐，产出单个 NSIS `.exe` 安装包）
+
+首次在当前机器上安装工具链：
+
+```bash
+rustup target add x86_64-pc-windows-msvc
+brew install llvm lld nsis
+cargo install --locked cargo-xwin
+```
+
+执行打包：
+
+```bash
+npm run build:win
+```
+
+- 首次运行会自动下载并缓存 MSVC CRT 和 Windows SDK（缓存位于 `~/Library/Caches/cargo-xwin`），后续增量打包很快
+- 脚本会自动将 `$(brew --prefix llvm)/bin` 加入 `PATH`，无需手动修改环境变量
+- 产物路径：`src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/Subnautica Map_<version>_x64-setup.exe`（复制到 Windows 双击安装即可）
+
+### 方式二：GitHub Actions
+
 推送 `v*` tag 或手动触发 GitHub Actions 里的 `build-windows`，在 Artifacts 下载 NSIS / MSI 安装包。
 
 ## 目录
