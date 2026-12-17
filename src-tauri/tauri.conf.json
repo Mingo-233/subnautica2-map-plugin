@@ -4,7 +4,12 @@
   "version": "0.1.0",
   "identifier": "com.mingo.subnautica-map",
   "build": {
-    "frontendDist": "../src"
+    "beforeDevCommand": {
+      "script": "npm run build:map",
+      "wait": true
+    },
+    "beforeBuildCommand": "npm run build:map",
+    "frontendDist": "../dist"
   },
   "app": {
     "windows": [],

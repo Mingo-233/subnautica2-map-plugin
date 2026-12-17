@@ -2,28 +2,29 @@
 
 在《深海迷航 2》上按 **M** 弹出置顶悬浮的地图（Tauri 2，Windows 用）。整体方案见 [DESIGN.md](DESIGN.md)。
 
-> 与 DESIGN.md 的差异：**不再加载任何外部网址**。悬浮窗只显示本地页面 `src/index.html`
-> （当前是 loading 骨架屏，之后替换成自己构建的页面）。跳转到非本地 URL 会被拦截，CSP 只允许 `'self'` 资源。
+悬浮窗内置互动地图，支持离线查看底图、筛选和搜索点位，以及 A/B 两点测距。地图操作和数据来源见 [地图说明](MAP.md)。
 
 ## 开发（macOS）
 
+需要 Rust 工具链，以及 Node.js 20.19+ 或 22.12+。
+
 ```bash
-npm install
+npm ci
 npm run dev            # = tauri dev
 ```
 
 - macOS 没有低级键盘钩子，用全局快捷键代替：`Cmd+Shift+M` 显示/隐藏，`Cmd+Shift+9` 切换操作模式（随时可用）
-- **模拟"游戏在前台才响应"**：`config.json` 的 `macGameApps`（默认 Clash Verge）里的 App 在前台时，直接按 `M` / `F9` 生效，切到别的 App 立即失效。
+- 如需模拟游戏前台行为，可在 `config.json` 的 `macGameApps` 中指定测试应用。指定的应用在前台时，直接按 `M` / `F9` 生效，切到别的应用即失效。
   与 Windows 的区别：mac 上是动态注册全局快捷键，所以该 App 在前台时收不到 `m`（相当于 `swallowToggleKey: true`）。终端会打印 `foreground: ... game=true/false` 和 `game keys ON/OFF` 便于观察
 - 程序只有托盘图标（没有 Dock 图标），透明度、暂停热键、重新加载、退出都在托盘菜单里
 - 配置文件：`~/Library/Application Support/com.mingo.subnautica-map/config.json`
   （Windows：`%APPDATA%\com.mingo.subnautica-map\config.json`）
 
-## 接入自己的页面
+## 地图前端
 
-- 把构建产物放进 `src/`（入口必须是 `index.html`），或把 `tauri.conf.json` 的 `build.frontendDist` 指向你的构建目录
-- 所有资源都要本地打包（字体、图片、脚本），CSP 会拦截外部请求；如确有需要，在 `tauri.conf.json > app.security.csp` 里放开
-- 页面拿不到任何 Tauri IPC；透明度和模式由 Rust 侧通过注入脚本控制（`window.__snOverlay`），页面不用关心
+- `npm run dev:map` 在浏览器里启动 Vite 地图开发服务。
+- Tauri 开发和打包时自动构建地图到 `dist/`，并从该目录加载入口和资源。
+- 悬浮窗的透明度和鼠标交互模式由 Rust 注入脚本控制。
 
 检查 Windows 专属代码能否编译：
 
@@ -36,6 +37,8 @@ npm run check:win
 > `brew install llvm` 后把 `$(brew --prefix llvm)/bin` 加到 PATH 即可。
 
 ## 打包（Windows）
+
+Windows 默认匹配《深海迷航 2》的 `Subnautica2-Win64-Shipping.exe`、`Subnautica2-WinGDK-Shipping.exe` 和 `Subnautica2.exe`。安装并启动悬浮窗后，切回游戏，按 `M` 显示或隐藏地图，按 `F9` 切换鼠标穿透与地图操作模式。
 
 ### 方式一：在 macOS 上本地交叉编译（推荐，产出单个 NSIS `.exe` 安装包）
 
@@ -64,7 +67,9 @@ npm run build:win
 ## 目录
 
 ```
-src/index.html                本地页面（当前为 loading 骨架屏占位）
+index.html                    互动地图入口
+src/                          地图逻辑与样式
+public/map/                   离线地形与点位数据
 src-tauri/inject/             注入页面的 CSS / JS（透明度、操作模式提示）
 src-tauri/src/lib.rs          Builder、插件、setup
 src-tauri/src/overlay.rs      悬浮窗：创建、显示/隐藏、查看/操作模式、透明度、外链拦截
@@ -78,6 +83,4 @@ scripts/gen_icon.py           生成占位图标（之后 `npx tauri icon script
 
 ## 当前是占位的部分
 
-- `src/index.html` 是 loading 骨架屏，等你的页面替换
 - 图标是脚本生成的占位图
-- 游戏 exe 名（`gameExe`）待在任务管理器里确认

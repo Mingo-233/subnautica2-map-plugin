@@ -32,13 +32,11 @@ impl Default for Config {
             swallow_toggle_key: false,
             game_exe: vec![
                 "Subnautica2-Win64-Shipping.exe".into(),
+                "Subnautica2-WinGDK-Shipping.exe".into(),
                 "Subnautica2.exe".into(),
             ],
             opacity: 0.85,
-            mac_game_apps: vec![
-                "Clash Verge".into(),
-                "io.github.clash-verge-rev.clash-verge-rev".into(),
-            ],
+            mac_game_apps: Vec::new(),
         }
     }
 }

@@ -1,5 +1,5 @@
 /*
- * Injected into the local page (src/index.html) by the Rust side.
+ * Injected into the map page by the Rust side.
  * Only overlay helpers live here (mode outline / badge) so the page itself
  * does not need to know about the overlay. Page styles belong in src/.
  */
@@ -14,8 +14,11 @@ html.sn-mode-interact {
 
 #__sn-badge {
   position: fixed;
-  top: 8px;
-  right: 8px;
+  bottom: 8px;
+  left: 50%;
+  width: max-content;
+  max-width: calc(100% - 16px);
+  transform: translateX(-50%);
   z-index: 2147483647;
   padding: 4px 10px;
   border-radius: 999px;

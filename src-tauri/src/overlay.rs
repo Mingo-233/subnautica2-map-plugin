@@ -1,17 +1,18 @@
 //! Overlay window: creation, show/hide, view/interact mode, opacity.
 //!
-//! The overlay only ever shows the bundled local page (`src/index.html`).
+//! The overlay displays the locally built interactive map.
 //! Navigation to any non-local URL is blocked.
 
 use crate::config::{self, Config};
 use crate::state::{AppState, INTERACT};
 use std::sync::atomic::Ordering;
-use tauri::webview::PageLoadEvent;
+use tauri::webview::{NewWindowResponse, PageLoadEvent};
 use tauri::{AppHandle, Manager, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri_plugin_opener::OpenerExt;
 
 pub const LABEL: &str = "overlay";
 
-/// Entry page inside `frontendDist` (`src/`).
+/// Entry page inside `frontendDist` (`dist/`).
 const ENTRY: &str = "index.html";
 
 const INJECT_CSS: &str = include_str!("../inject/inject.css");
@@ -65,6 +66,7 @@ pub fn create(app: &AppHandle, cfg: &Config) -> tauri::Result<()> {
         None
     };
 
+    let app_for_links = app.clone();
     let win = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App(ENTRY.into()))
         .title("Subnautica Map")
         .decorations(false)
@@ -83,6 +85,17 @@ pub fn create(app: &AppHandle, cfg: &Config) -> tauri::Result<()> {
                 eprintln!("blocked navigation to external url: {url}");
             }
             ok
+        })
+        .on_new_window(move |url, _| {
+            if matches!(
+                url.as_str(),
+                "https://wiki.subnautica.com/sn2/Proteus_Map" | "https://map.subnauticawiki.com/"
+            ) {
+                if let Err(err) = app_for_links.opener().open_url(url.as_str(), None::<&str>) {
+                    eprintln!("could not open map source: {err}");
+                }
+            }
+            NewWindowResponse::Deny
         })
         .on_page_load(|w, payload| {
             if payload.event() == PageLoadEvent::Finished {

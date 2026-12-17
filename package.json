@@ -1,16 +1,25 @@
 {
   "name": "subnautica-map",
   "private": true,
+  "type": "module",
   "version": "0.1.0",
   "description": "Subnautica 2 map overlay (Tauri 2)",
   "scripts": {
     "tauri": "tauri",
     "dev": "tauri dev",
     "build": "tauri build",
+    "dev:map": "vite --host 127.0.0.1 --port 5173",
+    "build:map": "vite build --base ./",
+    "preview:map": "vite preview --host 127.0.0.1 --port 4173",
     "build:win": "PATH=\"$(brew --prefix llvm)/bin:$PATH\" tauri build --runner cargo-xwin --target x86_64-pc-windows-msvc --bundles nsis",
     "check:win": "cd src-tauri && cargo check --target x86_64-pc-windows-msvc"
   },
+  "dependencies": {
+    "leaflet": "^1.9.4",
+    "lucide": "npm:lucide-static@^0.577.0"
+  },
   "devDependencies": {
-    "@tauri-apps/cli": "^2.13.1"
+    "@tauri-apps/cli": "^2.13.1",
+    "vite": "^7.3.1"
   }
 }

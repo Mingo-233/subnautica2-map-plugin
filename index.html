@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#0c1a21">
+    <title>深海迷航 2 · 互动地图</title>
+  </head>
+  <body>
+    <header class="app-header">
+      <div class="brand">
+        <span class="brand-icon" data-icon="waves" aria-hidden="true"></span>
+        <div>
+          <h1>深海迷航 2</h1>
+          <span class="brand-subtitle">互动地图</span>
+        </div>
+      </div>
+      <div class="header-actions">
+        <a class="build-link" href="https://wiki.subnautica.com/sn2/Proteus_Map" target="_blank" rel="noopener noreferrer" title="Proteus EA 2.0 底图">
+          <span data-icon="layers" aria-hidden="true"></span><span id="terrain-version">底图</span>
+        </a>
+        <button class="tool-toggle" id="layer-toggle" type="button" aria-expanded="true" aria-controls="layers">
+          <span data-icon="layers" aria-hidden="true"></span>点位
+        </button>
+        <button class="tool-toggle" id="ruler-toggle" type="button" aria-expanded="true" aria-controls="ruler">
+          <span data-icon="ruler" aria-hidden="true"></span>测距
+        </button>
+      </div>
+    </header>
+
+    <main class="workspace">
+      <aside class="layers-panel" id="layers" aria-labelledby="layers-title">
+        <div class="layer-tools">
+          <div class="section-heading">
+            <span class="heading-icon" data-icon="map-pin" aria-hidden="true"></span>
+            <h2 id="layers-title">地图点位</h2>
+          </div>
+          <div class="search-field">
+            <label class="sr-only" for="poi-search">搜索点位</label>
+            <span data-icon="search" aria-hidden="true"></span>
+            <input id="poi-search" type="search" placeholder="搜索已勾选点位（中 / 英）" autocomplete="off" disabled>
+          </div>
+          <div class="visibility-actions">
+            <button id="show-all" type="button" disabled><span data-icon="eye" aria-hidden="true"></span>全部显示</button>
+            <button id="hide-all" type="button" disabled><span data-icon="eye-off" aria-hidden="true"></span>全部隐藏</button>
+          </div>
+        </div>
+        <div class="sidebar-views" role="group" aria-label="点位浏览方式">
+          <button type="button" id="show-categories" aria-pressed="true" aria-controls="category-scroll">分类</button>
+          <button type="button" id="show-points" aria-pressed="false" aria-controls="point-results">点位列表</button>
+        </div>
+        <div class="category-scroll" id="category-scroll">
+          <p class="list-message" id="catalog-status" role="status">正在加载点位分类…</p>
+          <fieldset id="filters" disabled>
+            <legend class="sr-only">显示图层</legend>
+            <div id="filter-options"></div>
+          </fieldset>
+        </div>
+        <div class="point-results" id="point-results" hidden>
+          <div class="results-heading">
+            <h3>匹配点位</h3>
+            <span id="points-count" aria-live="polite"></span>
+          </div>
+          <div class="points-scroll" id="points-scroll">
+            <ul class="points-list" id="points-list"></ul>
+            <p class="list-message" id="list-message" role="status">正在加载点位…</p>
+            <button class="show-more" id="show-more" type="button" hidden>加载更多点位</button>
+          </div>
+        </div>
+        <footer class="layers-footer">
+          <span id="selection-count" aria-live="polite">已选 —</span>
+          <a href="https://map.subnauticawiki.com/" target="_blank" rel="noopener noreferrer" id="data-source">点位来源 <span data-icon="external-link" aria-hidden="true"></span></a>
+        </footer>
+      </aside>
+
+      <section class="chart" aria-label="互动地图">
+        <div id="map" aria-label="深海迷航 2 地图，支持拖动与缩放"></div>
+        <div class="chart-compass" aria-label="地图上方为北">
+          <span>N</span><span data-icon="navigation" aria-hidden="true"></span>
+        </div>
+        <section class="ruler-panel" id="ruler" aria-labelledby="ruler-title">
+          <div class="ruler-heading section-heading">
+            <span class="heading-icon" data-icon="ruler" aria-hidden="true"></span>
+            <h2 id="ruler-title">两点测距</h2>
+            <button class="icon-button" id="close-ruler" type="button" aria-label="收起测距面板">
+              <span data-icon="x" aria-hidden="true"></span>
+            </button>
+          </div>
+          <div class="distance-card" aria-live="polite">
+            <div class="distance-caption">水平直线距离</div>
+            <div class="distance-reading"><output id="distance">—</output><span>m</span></div>
+            <div class="spatial-distance" id="spatial-result" hidden>三维直线 <output id="spatial-distance"></output></div>
+          </div>
+          <div class="endpoints">
+            <div class="endpoint" id="endpoint-a">
+              <span class="endpoint-letter">A</span>
+              <div><strong>起点</strong><small>待选取</small></div>
+            </div>
+            <div class="endpoint" id="endpoint-b">
+              <span class="endpoint-letter">B</span>
+              <div><strong>终点</strong><small>待选取</small></div>
+            </div>
+          </div>
+          <p class="ruler-instructions" id="ruler-status" role="status">在地图上依次选取起点和终点。</p>
+          <div class="ruler-actions">
+            <button class="primary-button" id="measure" type="button">
+              <span data-icon="crosshair" aria-hidden="true"></span><span id="measure-label">开始测距</span>
+            </button>
+            <button class="clear-button" id="clear" type="button" disabled>清除</button>
+          </div>
+        </section>
+        <div class="chart-bottom">
+          <div class="map-readouts">
+            <div class="map-scale" id="map-scale" aria-label="比例尺"></div>
+            <div class="cursor-coordinates" id="cursor-coordinates" title="游戏世界坐标（米）">X —　Y —</div>
+          </div>
+          <div class="map-controls" aria-label="地图控制">
+            <button class="icon-button" id="overview" type="button" title="地图全览" aria-label="地图全览"><span data-icon="locate" aria-hidden="true"></span></button>
+            <div class="zoom-controls">
+              <button class="icon-button" id="zoom-in" type="button" title="放大" aria-label="放大"><span data-icon="plus" aria-hidden="true"></span></button>
+              <button class="icon-button" id="zoom-out" type="button" title="缩小" aria-label="缩小"><span data-icon="minus" aria-hidden="true"></span></button>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

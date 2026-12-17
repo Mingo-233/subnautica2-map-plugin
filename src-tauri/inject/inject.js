@@ -1,5 +1,5 @@
 /*
- * Injected into the local page (src/index.html) via initialization_script.
+ * Injected into the map page via initialization_script.
  * Pure front-end: NO Tauri IPC is available here (by design, see DESIGN.md §5.7).
  * Rust drives it through window.eval(): __snOverlay.setOpacity(v) / setMode(m).
  */
