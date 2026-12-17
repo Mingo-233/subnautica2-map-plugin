@@ -38,9 +38,9 @@ npm run check:win
 
 ## 打包（Windows）
 
-Windows 默认匹配《深海迷航 2》的 `Subnautica2-Win64-Shipping.exe`、`Subnautica2-WinGDK-Shipping.exe` 和 `Subnautica2.exe`。安装并启动悬浮窗后，切回游戏，按 `M` 显示或隐藏地图，按 `F9` 切换鼠标穿透与地图操作模式。
+Windows 默认匹配《深海迷航 2》的 `Subnautica2-Win64-Shipping.exe`、`Subnautica2-WinGDK-Shipping.exe` 和 `Subnautica2.exe`。安装并启动悬浮窗后，切回游戏，按 `M` 打开地图即可用鼠标拖动、缩放和点击。再按 `M` 收起地图并回到游戏。想让地图留在屏幕上并继续控制游戏时，按 `F9` 切换到鼠标穿透的查看模式。再次按 `F9` 可恢复地图操作。
 
-切出游戏时，游戏上方的地图会自动收起。也可以通过系统托盘菜单里的「隐藏地图」直接收起窗口。
+切到其他应用时，游戏上方的地图会自动收起。也可以通过系统托盘菜单里的「隐藏地图」直接收起窗口。
 
 ### 方式一：在 macOS 上本地交叉编译（推荐，产出单个 NSIS `.exe` 安装包）
 

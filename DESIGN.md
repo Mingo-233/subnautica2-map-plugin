@@ -12,8 +12,8 @@
 ## 1. 目标与非目标
 
 **目标**
-- 按 M 在游戏上方显示 / 隐藏地图悬浮窗
-- **只在游戏窗口在前台时**响应 M，其他场景（聊天软件、浏览器打字）不受影响
+- 按 M 在游戏上方打开地图并进入操作模式，再按 M 收起地图并回到游戏
+- M 在游戏或地图窗口前台时生效，其他应用正常接收按键
 - 两种模式：
   - **查看模式**：鼠标点击穿透，不抢游戏焦点，只看地图
   - **操作模式**：可拖动、缩放、点击地图
@@ -34,7 +34,7 @@ flowchart LR
         KB[键盘] --> LL["低级键盘钩子<br/>WH_KEYBOARD_LL"]
         LL -->|"CallNextHookEx 放行"| GAME["游戏 Subnautica 2"]
         FG["前台窗口监听<br/>SetWinEventHook"] --> STATE[("GAME_FOREGROUND<br/>AtomicBool")]
-        LL -->|"M 按下 且 游戏在前台"| MAIN["Tauri 主线程<br/>toggle overlay"]
+        LL -->|"M 按下 且 游戏或地图在前台"| MAIN["Tauri 主线程<br/>toggle overlay"]
         STATE -.读取.-> LL
         MAIN --> WIN["悬浮窗 WebView2<br/>加载地图网站 + 注入 CSS/JS"]
         TRAY[系统托盘] --> MAIN
@@ -166,13 +166,13 @@ pub fn create(app: &tauri::AppHandle, url: &str) -> tauri::Result<()> {
 
 首次按下配置键时，键盘回调记录当前 `GetForegroundWindow()` 并将操作投递到主线程。主线程确认该窗口仍在前台，并检查窗口或其根所有者是否属于 `gameExe`，或是否为地图悬浮窗。`exe_name_of` 通过 `GetWindowThreadProcessId`、`OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION)` 和 `QueryFullProcessImageNameW` 获取进程文件名，匹配时忽略大小写。
 
-### 5.4 显示窗口但不抢焦点
+### 5.4 显示窗口与交接焦点
 
-Windows 上通过 Tauri 的 `show()` 和 `hide()` 控制可见性。查看模式使用 `set_focusable(false)` 和 `set_ignore_cursor_events(true)`，操作模式则开启焦点和鼠标交互。地图在游戏前台时置顶，切到其他应用时自动隐藏。托盘菜单提供单独的「显示地图」和「隐藏地图」入口。
+Windows 上按 M 打开地图时，先开启操作模式，再显示并聚焦地图。地图取得前台焦点后，解除游戏留下的光标活动范围限制。收起地图或切回查看模式时，如果地图仍在前台，焦点交回之前的游戏窗口。切到其他应用时，游戏上方的地图自动隐藏。托盘菜单提供单独的「显示地图」和「隐藏地图」入口。
 
 ### 5.5 两种模式
 
-| | 查看模式（默认） | 操作模式 |
+| | 查看模式 | 操作模式（M 打开时） |
 |---|---|---|
 | 点击穿透 | `set_ignore_cursor_events(true)` | `false` |
 | 焦点 | `set_focusable(false)` | 可获得焦点 |
@@ -307,13 +307,13 @@ Win10/11 基本都已预装。NSIS 安装包默认的 `webviewInstallMode` 为 `
 | M6 | 进游戏实测，调整按键、exe 名、CSS | Windows + 游戏 |
 
 **Windows 实测清单**
-- [ ] 游戏在前台时按 M：地图出现，游戏**不失焦**、不暂停
-- [ ] 再按 M：地图隐藏
+- [ ] 游戏捕获鼠标时按 M：地图出现，鼠标可以拖动、缩放并点击地图
+- [ ] 再按 M：地图隐藏，游戏恢复键鼠输入
 - [ ] 切到桌面：游戏上方的地图自动隐藏
 - [ ] 点击托盘菜单的「隐藏地图」：地图隐藏
 - [ ] 切到记事本按 M：正常输入 m，地图不出现
 - [ ] 查看模式下点击地图区域：点击落在游戏上
-- [ ] F9 进入操作模式：可拖动、缩放、点击地图；再按 F9 恢复
+- [ ] F9 切到查看模式：地图仍然显示，键鼠回到游戏；再按 F9 可操作地图
 - [ ] 长按 M 不会反复闪烁
 - [ ] `swallowToggleKey=true` 时游戏收不到 M
 - [ ] 重启程序后窗口位置、大小、透明度保持

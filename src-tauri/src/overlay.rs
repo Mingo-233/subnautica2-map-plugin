@@ -10,7 +10,18 @@ use tauri::webview::{NewWindowResponse, PageLoadEvent};
 use tauri::{AppHandle, Manager, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use tauri_plugin_opener::OpenerExt;
 
+#[cfg(windows)]
+use crate::hook_windows::{foreground, Foreground};
+#[cfg(windows)]
+use std::sync::atomic::AtomicIsize;
+#[cfg(windows)]
+use windows::Win32::{Foundation::HWND, UI::WindowsAndMessaging::ClipCursor};
+
 pub const LABEL: &str = "overlay";
+
+/// Game window to reactivate when the map gives up input.
+#[cfg(windows)]
+static GAME_HWND: AtomicIsize = AtomicIsize::new(0);
 
 /// Entry page inside `frontendDist` (`dist/`).
 const ENTRY: &str = "index.html";
@@ -136,15 +147,27 @@ pub fn toggle(app: &AppHandle) {
     }
 }
 
+#[cfg(windows)]
+pub fn toggle_from_hotkey(app: &AppHandle) {
+    if is_visible(app) {
+        hide(app);
+    } else {
+        set_interact(app, true);
+        show(app);
+    }
+}
+
 pub fn show(app: &AppHandle) {
     let Some(w) = get(app) else { return };
     let interact = INTERACT.load(Ordering::Relaxed);
 
     #[cfg(windows)]
-    let _ = w.set_always_on_top(matches!(
-        crate::hook_windows::foreground(),
-        Some(crate::hook_windows::Foreground::Game)
-    ));
+    if let Some(Foreground::Game(hwnd)) = foreground() {
+        if interact {
+            GAME_HWND.store(hwnd.0 as isize, Ordering::Relaxed);
+        }
+        let _ = w.set_always_on_top(true);
+    }
 
     let _ = w.show();
     if interact {
@@ -154,6 +177,8 @@ pub fn show(app: &AppHandle) {
 
 pub fn hide(app: &AppHandle) {
     if let Some(w) = get(app) {
+        #[cfg(windows)]
+        restore_game_focus();
         let _ = w.hide();
         #[cfg(windows)]
         let _ = w.set_always_on_top(false);
@@ -161,17 +186,29 @@ pub fn hide(app: &AppHandle) {
 }
 
 #[cfg(windows)]
-pub fn sync_game_foreground(app: &AppHandle) {
-    use crate::hook_windows::{foreground, Foreground};
+fn restore_game_focus() {
+    let hwnd = GAME_HWND.swap(0, Ordering::Relaxed);
+    if hwnd != 0 {
+        crate::hook_windows::restore_game_foreground(HWND(hwnd as *mut _));
+    }
+}
 
+#[cfg(windows)]
+pub fn sync_game_foreground(app: &AppHandle) {
     let Some(w) = get(app) else { return };
     if !w.is_visible().unwrap_or(false) {
         return;
     }
 
     match foreground() {
-        Some(Foreground::Game) => {
+        Some(Foreground::Game(_)) => {
             let _ = w.set_always_on_top(true);
+        }
+        Some(Foreground::Overlay) if GAME_HWND.load(Ordering::Relaxed) != 0 => {
+            // Release any game cursor confinement once the map is in the foreground.
+            if let Err(err) = unsafe { ClipCursor(None) } {
+                eprintln!("could not release cursor confinement: {err}");
+            }
         }
         Some(Foreground::Other) if w.is_always_on_top().unwrap_or(false) => hide(app),
         _ => {}
@@ -191,8 +228,17 @@ fn apply_mode(w: &WebviewWindow, interact: bool) {
 pub fn set_interact(app: &AppHandle, interact: bool) {
     INTERACT.store(interact, Ordering::Relaxed);
     if let Some(w) = get(app) {
+        let visible = w.is_visible().unwrap_or(false);
+        #[cfg(windows)]
+        if interact && visible {
+            if let Some(Foreground::Game(hwnd)) = foreground() {
+                GAME_HWND.store(hwnd.0 as isize, Ordering::Relaxed);
+            }
+        } else if !interact {
+            restore_game_focus();
+        }
         apply_mode(&w, interact);
-        if interact && w.is_visible().unwrap_or(false) {
+        if interact && visible {
             let _ = w.set_focus();
         }
     }

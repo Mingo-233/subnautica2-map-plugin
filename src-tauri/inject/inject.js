@@ -15,7 +15,7 @@
     if (!document.body || document.getElementById('__sn-badge')) return;
     const b = document.createElement('div');
     b.id = '__sn-badge';
-    b.textContent = '操作模式 · 再按热键返回查看模式';
+    b.textContent = '操作模式';
     document.body.appendChild(b);
   };
 

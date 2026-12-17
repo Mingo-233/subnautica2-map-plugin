@@ -15,10 +15,10 @@ use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Accessibility::{SetWinEventHook, UnhookWinEvent, HWINEVENTHOOK};
 use windows::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, DispatchMessageW, GetAncestor, GetForegroundWindow, GetMessageW,
-    PeekMessageW, PostThreadMessageW, SetWindowsHookExW, TranslateMessage, UnhookWindowsHookEx,
-    EVENT_SYSTEM_FOREGROUND, GA_ROOTOWNER, HC_ACTION, KBDLLHOOKSTRUCT, LLKHF_INJECTED, MSG,
-    PM_NOREMOVE, WH_KEYBOARD_LL, WINEVENT_OUTOFCONTEXT, WM_KEYDOWN, WM_KEYUP, WM_QUIT,
-    WM_SYSKEYDOWN, WM_SYSKEYUP,
+    PeekMessageW, PostThreadMessageW, SetForegroundWindow, SetWindowsHookExW, TranslateMessage,
+    UnhookWindowsHookEx, EVENT_SYSTEM_FOREGROUND, GA_ROOTOWNER, HC_ACTION, KBDLLHOOKSTRUCT,
+    LLKHF_INJECTED, MSG, PM_NOREMOVE, WH_KEYBOARD_LL, WINEVENT_OUTOFCONTEXT, WM_KEYDOWN,
+    WM_KEYUP, WM_QUIT, WM_SYSKEYDOWN, WM_SYSKEYUP,
 };
 
 use crate::state::PAUSED;
@@ -41,7 +41,7 @@ pub static OVERLAY_HWND: AtomicIsize = AtomicIsize::new(0);
 
 #[derive(PartialEq, Eq)]
 pub enum Foreground {
-    Game,
+    Game(HWND),
     Overlay,
     Other,
 }
@@ -61,9 +61,18 @@ fn classify(hwnd: HWND) -> Foreground {
         crate::win_util::exe_name_of(window).is_some_and(|name| crate::config::is_game_exe(&name))
     };
     if matches_game(hwnd) || (owner != hwnd && matches_game(owner)) {
-        Foreground::Game
+        Foreground::Game(hwnd)
     } else {
         Foreground::Other
+    }
+}
+
+pub fn restore_game_foreground(game: HWND) {
+    if !matches!(classify(game), Foreground::Game(_)) || foreground() != Some(Foreground::Overlay) {
+        return;
+    }
+    if !unsafe { SetForegroundWindow(game) }.as_bool() {
+        eprintln!("could not return foreground focus to the game");
     }
 }
 
@@ -187,7 +196,7 @@ unsafe extern "system" fn kb_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> 
                     let swallow = hwnd != 0 && hwnd == MATCHED_FOREGROUND.load(Ordering::Relaxed)
                         && SWALLOW.load(Ordering::Relaxed)
                         && swallowed == 0;
-                    post_hotkey(hwnd, crate::overlay::toggle);
+                    post_hotkey(hwnd, crate::overlay::toggle_from_hotkey);
                     if swallow {
                         SWALLOWED_KEY.store(kb.vkCode, Ordering::Relaxed);
                         return LRESULT(1);
