@@ -37,7 +37,8 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
     let (toggle_key, interact_key) = hotkey_hint(app);
     let current = (cfg.clamped_opacity() * 100.0).round() as u32;
 
-    let toggle = MenuItem::with_id(app, "toggle", format!("显示 / 隐藏地图\t{toggle_key}"), true, None::<&str>)?;
+    let show = MenuItem::with_id(app, "show", "显示地图", true, None::<&str>)?;
+    let hide = MenuItem::with_id(app, "hide", "隐藏地图", true, None::<&str>)?;
     let interact = CheckMenuItem::with_id(
         app,
         "interact",
@@ -66,7 +67,8 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
     let menu = Menu::with_items(
         app,
         &[
-            &toggle,
+            &show,
+            &hide,
             &interact,
             &opacity_menu,
             &PredefinedMenuItem::separator(app)?,
@@ -105,7 +107,8 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
 fn on_menu_event(app: &AppHandle, event: MenuEvent) {
     let id = event.id().as_ref();
     match id {
-        "toggle" => overlay::toggle(app),
+        "show" => overlay::show(app),
+        "hide" => overlay::hide(app),
         "interact" => overlay::toggle_interact(app),
         "pause" => {
             let now = !PAUSED.load(Ordering::Relaxed);

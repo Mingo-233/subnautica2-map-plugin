@@ -71,10 +71,11 @@ pub fn create(app: &AppHandle, cfg: &Config) -> tauri::Result<()> {
         .title("Subnautica Map")
         .decorations(false)
         .transparent(true)
-        .always_on_top(true)
+        .always_on_top(!cfg!(windows))
         .skip_taskbar(true)
         .visible(false) // hidden at startup; hotkey shows it
         .focused(false)
+        .focusable(!cfg!(windows))
         .resizable(true)
         .inner_size(900.0, 700.0)
         .min_inner_size(240.0, 180.0)
@@ -106,9 +107,7 @@ pub fn create(app: &AppHandle, cfg: &Config) -> tauri::Result<()> {
 
     #[cfg(windows)]
     if let Ok(h) = win.hwnd() {
-        let hwnd = crate::win_util::to_hwnd(h.0 as _);
         crate::hook_windows::OVERLAY_HWND.store(h.0 as isize, Ordering::Relaxed);
-        crate::win_util::set_no_activate(hwnd, true);
     }
 
     apply_mode(&win, false);
@@ -142,13 +141,10 @@ pub fn show(app: &AppHandle) {
     let interact = INTERACT.load(Ordering::Relaxed);
 
     #[cfg(windows)]
-    if !interact {
-        // View mode: show without activating so the game keeps focus.
-        if let Ok(h) = w.hwnd() {
-            crate::win_util::show_no_activate(crate::win_util::to_hwnd(h.0 as _));
-            return;
-        }
-    }
+    let _ = w.set_always_on_top(matches!(
+        crate::hook_windows::foreground(),
+        Some(crate::hook_windows::Foreground::Game)
+    ));
 
     let _ = w.show();
     if interact {
@@ -159,6 +155,26 @@ pub fn show(app: &AppHandle) {
 pub fn hide(app: &AppHandle) {
     if let Some(w) = get(app) {
         let _ = w.hide();
+        #[cfg(windows)]
+        let _ = w.set_always_on_top(false);
+    }
+}
+
+#[cfg(windows)]
+pub fn sync_game_foreground(app: &AppHandle) {
+    use crate::hook_windows::{foreground, Foreground};
+
+    let Some(w) = get(app) else { return };
+    if !w.is_visible().unwrap_or(false) {
+        return;
+    }
+
+    match foreground() {
+        Some(Foreground::Game) => {
+            let _ = w.set_always_on_top(true);
+        }
+        Some(Foreground::Other) if w.is_always_on_top().unwrap_or(false) => hide(app),
+        _ => {}
     }
 }
 
@@ -168,9 +184,7 @@ fn apply_mode(w: &WebviewWindow, interact: bool) {
     let _ = w.set_decorations(interact);
 
     #[cfg(windows)]
-    if let Ok(h) = w.hwnd() {
-        crate::win_util::set_no_activate(crate::win_util::to_hwnd(h.0 as _), !interact);
-    }
+    let _ = w.set_focusable(interact);
     sync_page(w);
 }
 

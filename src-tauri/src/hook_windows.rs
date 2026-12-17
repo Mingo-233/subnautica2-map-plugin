@@ -1,9 +1,8 @@
 //! Windows: low-level keyboard hook (WH_KEYBOARD_LL) + foreground window tracking.
 //!
 //! - A dedicated thread installs both hooks and pumps messages (hooks need a message loop).
-//! - The foreground-change callback resolves the exe name and stores the result in
-//!   `GAME_FOREGROUND`, so the keyboard callback only reads atomics and returns fast
-//!   (Win10+ silently removes LL hooks that time out).
+//! - Foreground events cache the matching HWND for optional key suppression. Hotkey
+//!   actions validate the window captured at key-down on the main thread.
 //! - Keys are passed through (`CallNextHookEx`) unless `swallowToggleKey` is on and
 //!   the game is in the foreground.
 
@@ -15,10 +14,11 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Accessibility::{SetWinEventHook, UnhookWinEvent, HWINEVENTHOOK};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, DispatchMessageW, GetForegroundWindow, GetMessageW, PostThreadMessageW,
-    SetWindowsHookExW, TranslateMessage, UnhookWindowsHookEx, EVENT_SYSTEM_FOREGROUND, HC_ACTION,
-    KBDLLHOOKSTRUCT, LLKHF_INJECTED, MSG, WH_KEYBOARD_LL, WINEVENT_OUTOFCONTEXT, WM_KEYDOWN,
-    WM_KEYUP, WM_QUIT, WM_SYSKEYDOWN, WM_SYSKEYUP,
+    CallNextHookEx, DispatchMessageW, GetAncestor, GetForegroundWindow, GetMessageW,
+    PeekMessageW, PostThreadMessageW, SetWindowsHookExW, TranslateMessage, UnhookWindowsHookEx,
+    EVENT_SYSTEM_FOREGROUND, GA_ROOTOWNER, HC_ACTION, KBDLLHOOKSTRUCT, LLKHF_INJECTED, MSG,
+    PM_NOREMOVE, WH_KEYBOARD_LL, WINEVENT_OUTOFCONTEXT, WM_KEYDOWN, WM_KEYUP, WM_QUIT,
+    WM_SYSKEYDOWN, WM_SYSKEYUP,
 };
 
 use crate::state::PAUSED;
@@ -32,11 +32,40 @@ static SWALLOW: AtomicBool = AtomicBool::new(false);
 
 static TOGGLE_HELD: AtomicBool = AtomicBool::new(false);
 static INTERACT_HELD: AtomicBool = AtomicBool::new(false);
+static SWALLOWED_KEY: AtomicU32 = AtomicU32::new(0);
 
-/// Game (or our overlay) is the foreground window.
-pub static GAME_FOREGROUND: AtomicBool = AtomicBool::new(false);
+/// Last confirmed game or overlay HWND. Used only to suppress a key synchronously.
+static MATCHED_FOREGROUND: AtomicIsize = AtomicIsize::new(0);
 /// Overlay HWND (raw pointer value) — set after the window is created.
 pub static OVERLAY_HWND: AtomicIsize = AtomicIsize::new(0);
+
+#[derive(PartialEq, Eq)]
+pub enum Foreground {
+    Game,
+    Overlay,
+    Other,
+}
+
+pub fn foreground() -> Option<Foreground> {
+    let hwnd = unsafe { GetForegroundWindow() };
+    (!hwnd.0.is_null()).then(|| classify(hwnd))
+}
+
+fn classify(hwnd: HWND) -> Foreground {
+    let owner = unsafe { GetAncestor(hwnd, GA_ROOTOWNER) };
+    let overlay = OVERLAY_HWND.load(Ordering::Relaxed);
+    if overlay != 0 && (hwnd.0 as isize == overlay || owner.0 as isize == overlay) {
+        return Foreground::Overlay;
+    }
+    let matches_game = |window| {
+        crate::win_util::exe_name_of(window).is_some_and(|name| crate::config::is_game_exe(&name))
+    };
+    if matches_game(hwnd) || (owner != hwnd && matches_game(owner)) {
+        Foreground::Game
+    } else {
+        Foreground::Other
+    }
+}
 
 pub fn start(app: AppHandle, toggle_vk: u32, interact_vk: u32, swallow: bool) {
     APP.set(app).ok();
@@ -45,6 +74,9 @@ pub fn start(app: AppHandle, toggle_vk: u32, interact_vk: u32, swallow: bool) {
     std::thread::Builder::new()
         .name("kb-hook".into())
         .spawn(|| unsafe {
+            let mut msg = MSG::default();
+            // Create the message queue before publishing the thread ID for stop().
+            let _ = PeekMessageW(&mut msg, None, 0, 0, PM_NOREMOVE);
             HOOK_THREAD_ID.store(GetCurrentThreadId(), Ordering::Relaxed);
 
             let hmod = GetModuleHandleW(None).ok();
@@ -52,6 +84,7 @@ pub fn start(app: AppHandle, toggle_vk: u32, interact_vk: u32, swallow: bool) {
                 Ok(h) => h,
                 Err(e) => {
                     eprintln!("SetWindowsHookExW failed: {e}");
+                    HOOK_THREAD_ID.store(0, Ordering::Relaxed);
                     return;
                 }
             };
@@ -64,9 +97,11 @@ pub fn start(app: AppHandle, toggle_vk: u32, interact_vk: u32, swallow: bool) {
                 0,
                 WINEVENT_OUTOFCONTEXT,
             );
-            update_foreground(GetForegroundWindow());
+            if fg.is_invalid() {
+                eprintln!("SetWinEventHook failed: {}", windows::core::Error::from_thread());
+            }
+            update_foreground();
 
-            let mut msg = MSG::default();
             while GetMessageW(&mut msg, None, 0, 0).0 > 0 {
                 let _ = TranslateMessage(&msg);
                 DispatchMessageW(&msg);
@@ -85,6 +120,7 @@ pub fn update(toggle_vk: u32, interact_vk: u32, swallow: bool) {
     TOGGLE_VK.store(toggle_vk, Ordering::Relaxed);
     INTERACT_VK.store(interact_vk, Ordering::Relaxed);
     SWALLOW.store(swallow, Ordering::Relaxed);
+    update_foreground();
 }
 
 /// Stop the message loop → hooks are removed on the hook thread.
@@ -97,15 +133,32 @@ pub fn stop() {
     }
 }
 
-fn post(f: fn(&AppHandle)) {
+fn post(f: impl FnOnce(&AppHandle) + Send + 'static) {
     if let Some(app) = APP.get() {
         let h = app.clone();
         let _ = app.run_on_main_thread(move || f(&h));
     }
 }
 
+fn post_hotkey(hwnd: isize, action: fn(&AppHandle)) {
+    if hwnd == 0 {
+        return;
+    }
+    post(move |app| {
+        let current = unsafe { GetForegroundWindow() };
+        if current.0 as isize != hwnd || PAUSED.load(Ordering::Relaxed) {
+            return;
+        }
+        let matched = classify(current) != Foreground::Other;
+        MATCHED_FOREGROUND.store(if matched { hwnd } else { 0 }, Ordering::Relaxed);
+        if matched {
+            action(app);
+        }
+    });
+}
+
 unsafe extern "system" fn kb_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
-    if code == HC_ACTION as i32 && !PAUSED.load(Ordering::Relaxed) {
+    if code == HC_ACTION as i32 {
         let kb = &*(lparam.0 as *const KBDLLHOOKSTRUCT);
         let msg = wparam.0 as u32;
         let injected = (kb.flags & LLKHF_INJECTED).0 != 0;
@@ -113,25 +166,41 @@ unsafe extern "system" fn kb_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> 
         let up = msg == WM_KEYUP || msg == WM_SYSKEYUP;
 
         if !injected {
-            let in_game = GAME_FOREGROUND.load(Ordering::Relaxed);
+            // A suppressed key-down must have a suppressed key-up even if focus changed.
+            let swallowed = SWALLOWED_KEY.load(Ordering::Relaxed);
+            if swallowed != 0 && kb.vkCode == swallowed {
+                if up {
+                    SWALLOWED_KEY.store(0, Ordering::Relaxed);
+                    TOGGLE_HELD.store(false, Ordering::Relaxed);
+                }
+                return LRESULT(1);
+            }
 
             if kb.vkCode == TOGGLE_VK.load(Ordering::Relaxed) {
-                // Only the first key-down fires; auto-repeat is ignored.
-                if down && !TOGGLE_HELD.swap(true, Ordering::Relaxed) && in_game {
-                    post(crate::overlay::toggle);
-                }
                 if up {
                     TOGGLE_HELD.store(false, Ordering::Relaxed);
                 }
-                if in_game && SWALLOW.load(Ordering::Relaxed) {
-                    return LRESULT(1); // swallow both down & up so the game never sees it
+                if down && !PAUSED.load(Ordering::Relaxed)
+                    && !TOGGLE_HELD.swap(true, Ordering::Relaxed)
+                {
+                    let hwnd = GetForegroundWindow().0 as isize;
+                    let swallow = hwnd != 0 && hwnd == MATCHED_FOREGROUND.load(Ordering::Relaxed)
+                        && SWALLOW.load(Ordering::Relaxed)
+                        && swallowed == 0;
+                    post_hotkey(hwnd, crate::overlay::toggle);
+                    if swallow {
+                        SWALLOWED_KEY.store(kb.vkCode, Ordering::Relaxed);
+                        return LRESULT(1);
+                    }
                 }
             } else if kb.vkCode == INTERACT_VK.load(Ordering::Relaxed) {
-                if down && !INTERACT_HELD.swap(true, Ordering::Relaxed) && in_game {
-                    post(crate::overlay::toggle_interact);
-                }
                 if up {
                     INTERACT_HELD.store(false, Ordering::Relaxed);
+                }
+                if down && !PAUSED.load(Ordering::Relaxed)
+                    && !INTERACT_HELD.swap(true, Ordering::Relaxed)
+                {
+                    post_hotkey(GetForegroundWindow().0 as isize, crate::overlay::toggle_interact);
                 }
             }
         }
@@ -142,21 +211,21 @@ unsafe extern "system" fn kb_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> 
 unsafe extern "system" fn fg_proc(
     _hook: HWINEVENTHOOK,
     _event: u32,
-    hwnd: HWND,
+    _hwnd: HWND,
     _id_object: i32,
     _id_child: i32,
     _thread: u32,
     _time: u32,
 ) {
-    update_foreground(hwnd);
+    update_foreground();
 }
 
-unsafe fn update_foreground(hwnd: HWND) {
-    // Overlay in the foreground (interact mode) also counts, so the hotkeys can close it.
-    let is_overlay = !hwnd.0.is_null() && hwnd.0 as isize == OVERLAY_HWND.load(Ordering::Relaxed);
-    let is_game = is_overlay
-        || crate::win_util::exe_name_of(hwnd)
-            .map(|n| crate::config::is_game_exe(&n))
-            .unwrap_or(false);
-    GAME_FOREGROUND.store(is_game, Ordering::Relaxed);
+fn update_foreground() {
+    let hwnd = unsafe { GetForegroundWindow() };
+    if hwnd.0.is_null() {
+        return; // A transient gap between foreground windows should not hide the map.
+    }
+    let matched = if classify(hwnd) == Foreground::Other { 0 } else { hwnd.0 as isize };
+    MATCHED_FOREGROUND.store(matched, Ordering::Relaxed);
+    post(crate::overlay::sync_game_foreground);
 }

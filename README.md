@@ -40,6 +40,8 @@ npm run check:win
 
 Windows 默认匹配《深海迷航 2》的 `Subnautica2-Win64-Shipping.exe`、`Subnautica2-WinGDK-Shipping.exe` 和 `Subnautica2.exe`。安装并启动悬浮窗后，切回游戏，按 `M` 显示或隐藏地图，按 `F9` 切换鼠标穿透与地图操作模式。
 
+切出游戏时，游戏上方的地图会自动收起。也可以通过系统托盘菜单里的「隐藏地图」直接收起窗口。
+
 ### 方式一：在 macOS 上本地交叉编译（推荐，产出单个 NSIS `.exe` 安装包）
 
 首次在当前机器上安装工具链：
@@ -76,7 +78,7 @@ src-tauri/src/overlay.rs      悬浮窗：创建、显示/隐藏、查看/操作
 src-tauri/src/tray.rs         托盘菜单
 src-tauri/src/config.rs       配置读写、按键名 → VK
 src-tauri/src/hook_windows.rs Windows 低级键盘钩子 + 前台窗口检测
-src-tauri/src/win_util.rs     Win32 小工具（exe 名、WS_EX_NOACTIVATE、不抢焦点显示）
+src-tauri/src/win_util.rs     从 Win32 窗口查询进程 exe 名
 src-tauri/src/hotkey_fallback.rs  macOS 调试用快捷键
 scripts/gen_icon.py           生成占位图标（之后 `npx tauri icon scripts/app-icon.png`）
 ```

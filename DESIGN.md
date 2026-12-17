@@ -162,115 +162,20 @@ pub fn create(app: &tauri::AppHandle, url: &str) -> tauri::Result<()> {
 
 ### 5.3 低级键盘钩子 + 前台窗口检测（Windows）
 
-思路：
-1. 开一个**专用线程**，安装 `WH_KEYBOARD_LL` 钩子和 `EVENT_SYSTEM_FOREGROUND` 事件钩子，并运行 `GetMessageW` 消息循环（**没有消息循环钩子不会被调用**）。
-2. 前台窗口变化时，在事件回调里查询进程 exe 名，结果存到 `AtomicBool GAME_FOREGROUND`。
-   这样键盘钩子回调里只读一个原子变量，**极快返回**（Win10+ 回调超时会被系统静默卸载钩子）。
-3. 键盘回调中：是 M、非注入事件、非自动重复、游戏在前台 → 通过 `run_on_main_thread` 切换窗口。
-4. 默认调用 `CallNextHookEx` 放行；若配置 `swallowToggleKey = true` 且游戏在前台，则返回 `LRESULT(1)` 拦截（按下和抬起都要拦截，保持一致）。
+[Windows 热键处理](src-tauri/src/hook_windows.rs)在专用线程安装 `WH_KEYBOARD_LL` 和 `EVENT_SYSTEM_FOREGROUND`，并运行消息循环。前台事件缓存最近匹配的窗口句柄，供 `swallowToggleKey` 使用。
 
-```rust
-// hook_windows.rs  —— 示意代码
-#![cfg(windows)]
-use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
-use std::sync::OnceLock;
-use tauri::AppHandle;
-use windows::Win32::Foundation::*;
-use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows::Win32::UI::Accessibility::{SetWinEventHook, HWINEVENTHOOK};
-use windows::Win32::UI::WindowsAndMessaging::*;
-
-static APP: OnceLock<AppHandle> = OnceLock::new();
-static KEY_HELD: AtomicBool = AtomicBool::new(false);
-static SWALLOW: AtomicBool = AtomicBool::new(false);
-pub static GAME_FOREGROUND: AtomicBool = AtomicBool::new(false);
-pub static OVERLAY_HWND: AtomicIsize = AtomicIsize::new(0);
-static TOGGLE_VK: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0x4D); // 'M'
-
-pub fn start(app: AppHandle, vk: u32, swallow: bool) {
-    APP.set(app).ok();
-    TOGGLE_VK.store(vk, Ordering::Relaxed);
-    SWALLOW.store(swallow, Ordering::Relaxed);
-
-    std::thread::spawn(|| unsafe {
-        let hmod = GetModuleHandleW(None).unwrap();
-        let _kb = SetWindowsHookExW(WH_KEYBOARD_LL, Some(kb_proc), Some(hmod.into()), 0).unwrap();
-        let _fg = SetWinEventHook(
-            EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND,
-            None, Some(fg_proc), 0, 0, WINEVENT_OUTOFCONTEXT,
-        );
-        update_foreground(GetForegroundWindow()); // 初始化一次
-
-        let mut msg = MSG::default();
-        while GetMessageW(&mut msg, None, 0, 0).0 > 0 {
-            let _ = TranslateMessage(&msg);
-            DispatchMessageW(&msg);
-        }
-    });
-}
-
-unsafe extern "system" fn kb_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
-    if code == HC_ACTION as i32 {
-        let kb = &*(lparam.0 as *const KBDLLHOOKSTRUCT);
-        let msg = wparam.0 as u32;
-        let injected = (kb.flags & LLKHF_INJECTED).0 != 0;
-
-        if kb.vkCode == TOGGLE_VK.load(Ordering::Relaxed) && !injected {
-            let in_game = GAME_FOREGROUND.load(Ordering::Relaxed);
-            let down = msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN;
-            let up   = msg == WM_KEYUP   || msg == WM_SYSKEYUP;
-
-            // 只在首次按下时触发，忽略按住产生的自动重复
-            if down && !KEY_HELD.swap(true, Ordering::Relaxed) && in_game {
-                if let Some(app) = APP.get() {
-                    let h = app.clone();
-                    let _ = app.run_on_main_thread(move || crate::overlay::toggle(&h));
-                }
-            }
-            if up { KEY_HELD.store(false, Ordering::Relaxed); }
-
-            if in_game && SWALLOW.load(Ordering::Relaxed) {
-                return LRESULT(1); // 拦截：游戏收不到这次 M
-            }
-        }
-    }
-    CallNextHookEx(None, code, wparam, lparam)
-}
-
-unsafe extern "system" fn fg_proc(
-    _h: HWINEVENTHOOK, _ev: u32, hwnd: HWND, _id_obj: i32, _id_child: i32, _tid: u32, _t: u32,
-) {
-    update_foreground(hwnd);
-}
-
-unsafe fn update_foreground(hwnd: HWND) {
-    // 悬浮窗自己在前台（操作模式）也视为"游戏中"，保证能用 M 关掉它
-    let is_overlay = hwnd.0 as isize == OVERLAY_HWND.load(Ordering::Relaxed);
-    let is_game = is_overlay || crate::win_util::exe_name_of(hwnd)
-        .map(|n| crate::config::is_game_exe(&n))
-        .unwrap_or(false);
-    GAME_FOREGROUND.store(is_game, Ordering::Relaxed);
-}
-```
-
-`exe_name_of(hwnd)`：`GetWindowThreadProcessId` → `OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION)` → `QueryFullProcessImageNameW` → 取文件名，小写比较。
-
-> **游戏 exe 名待实测确认**。UE5 游戏通常是 `<项目名>-Win64-Shipping.exe`，推测为 `Subnautica2-Win64-Shipping.exe`（位于 `Subnautica2\Binaries\Win64\`）。做成可配置列表，用任务管理器确认后填入。
+首次按下配置键时，键盘回调记录当前 `GetForegroundWindow()` 并将操作投递到主线程。主线程确认该窗口仍在前台，并检查窗口或其根所有者是否属于 `gameExe`，或是否为地图悬浮窗。`exe_name_of` 通过 `GetWindowThreadProcessId`、`OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION)` 和 `QueryFullProcessImageNameW` 获取进程文件名，匹配时忽略大小写。
 
 ### 5.4 显示窗口但不抢焦点
 
-UE 游戏失去焦点时可能会暂停、释放鼠标或降低帧率，所以**查看模式**下显示窗口不能激活它：
-
-- 通过 `window.hwnd()` 拿到 HWND，用 `ShowWindow(hwnd, SW_SHOWNOACTIVATE)` 代替 `window.show()`
-- 查看模式下给窗口加扩展样式 `WS_EX_NOACTIVATE`，切到操作模式时去掉
-- 隐藏用 `window.hide()` 即可
+Windows 上通过 Tauri 的 `show()` 和 `hide()` 控制可见性。查看模式使用 `set_focusable(false)` 和 `set_ignore_cursor_events(true)`，操作模式则开启焦点和鼠标交互。地图在游戏前台时置顶，切到其他应用时自动隐藏。托盘菜单提供单独的「显示地图」和「隐藏地图」入口。
 
 ### 5.5 两种模式
 
 | | 查看模式（默认） | 操作模式 |
 |---|---|---|
 | 点击穿透 | `set_ignore_cursor_events(true)` | `false` |
-| 焦点 | `WS_EX_NOACTIVATE`，不抢焦点 | 可获得焦点 |
+| 焦点 | `set_focusable(false)` | 可获得焦点 |
 | 拖动 / 缩放窗口 | — | 临时 `set_decorations(true)` 显示原生标题栏，或按住 Alt 拖动 |
 | 切换方式 | 第二个钩子热键（如 `F9`），同样只在游戏/悬浮窗前台时生效 | |
 
@@ -333,7 +238,7 @@ hotkey_fallback::register(app.handle())?; // Cmd+Shift+M，不判断前台窗口
 ```
 
 - Mac 上能验证：窗口创建、地图加载、CSS/JS 注入、透明度、托盘、配置读写、模式切换逻辑
-- 只能在 Windows 上验证：低级钩子、前台窗口检测、`SW_SHOWNOACTIVATE`、`WS_EX_NOACTIVATE`、实际叠加在游戏上的效果
+- 只能在 Windows 上验证：低级钩子、前台窗口检测、显示时的焦点行为、实际叠加在游戏上的效果
 - 写完 Windows 专属代码后，可以在 Mac 上用 `cargo check --target x86_64-pc-windows-msvc` 做语法和类型检查（需 `rustup target add x86_64-pc-windows-msvc`；纯 `check` 一般不需要链接器）
 
 ### 6.2 Windows 打包（推荐 GitHub Actions）
@@ -397,13 +302,15 @@ Win10/11 基本都已预装。NSIS 安装包默认的 `webviewInstallMode` 为 `
 | M1 | 代码创建悬浮窗，加载地图，注入 CSS，透明度 | Mac |
 | M2 | macOS 替代热键 + toggle 逻辑；托盘菜单；配置读写 | Mac |
 | M3 | `hook_windows.rs`：低级键盘钩子 + 前台窗口检测 | Windows |
-| M4 | 查看 / 操作模式：点击穿透、`SW_SHOWNOACTIVATE`、`WS_EX_NOACTIVATE`、拖动缩放 | Windows |
+| M4 | 查看 / 操作模式：点击穿透、焦点、拖动缩放 | Windows |
 | M5 | window-state、single-instance、GitHub Actions 打包 | CI + Windows |
 | M6 | 进游戏实测，调整按键、exe 名、CSS | Windows + 游戏 |
 
 **Windows 实测清单**
 - [ ] 游戏在前台时按 M：地图出现，游戏**不失焦**、不暂停
 - [ ] 再按 M：地图隐藏
+- [ ] 切到桌面：游戏上方的地图自动隐藏
+- [ ] 点击托盘菜单的「隐藏地图」：地图隐藏
 - [ ] 切到记事本按 M：正常输入 m，地图不出现
 - [ ] 查看模式下点击地图区域：点击落在游戏上
 - [ ] F9 进入操作模式：可拖动、缩放、点击地图；再按 F9 恢复
