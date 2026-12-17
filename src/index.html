@@ -1,0 +1,311 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Subnautica Map</title>
+    <style>
+      :root {
+        --bg: #021624;
+        --panel: rgba(4, 34, 54, 0.92);
+        --line: rgba(110, 200, 255, 0.18);
+        --bone: rgba(120, 190, 230, 0.12);
+        --shine: rgba(170, 225, 255, 0.22);
+        --text: #bfe6ff;
+        --radius: 8px;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        overflow: hidden;
+        background: var(--bg);
+        color: var(--text);
+        font: 13px/1.4 -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+        user-select: none;
+      }
+
+      /* ---------- layout ---------- */
+      .app {
+        display: grid;
+        grid-template-rows: 44px 1fr;
+        grid-template-columns: 220px 1fr;
+        height: 100%;
+        gap: 8px;
+        padding: 8px;
+      }
+
+      .toolbar {
+        grid-column: 1 / -1;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 0 10px;
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: var(--radius);
+      }
+
+      .sidebar {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        padding: 12px;
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: var(--radius);
+        overflow: hidden;
+      }
+
+      .map {
+        position: relative;
+        border: 1px solid var(--line);
+        border-radius: var(--radius);
+        overflow: hidden;
+        background:
+          linear-gradient(var(--line) 1px, transparent 1px) 0 0 / 64px 64px,
+          linear-gradient(90deg, var(--line) 1px, transparent 1px) 0 0 / 64px 64px,
+          radial-gradient(circle at 50% 50%, #06344f 0%, #021624 70%);
+      }
+
+      /* narrow windows: drop the sidebar */
+      @media (max-width: 560px) {
+        .app {
+          grid-template-columns: 1fr;
+        }
+        .sidebar {
+          display: none;
+        }
+      }
+
+      /* ---------- skeleton bones ---------- */
+      .bone {
+        position: relative;
+        overflow: hidden;
+        background: var(--bone);
+        border-radius: 6px;
+      }
+
+      .bone::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        transform: translateX(-100%);
+        background: linear-gradient(90deg, transparent, var(--shine), transparent);
+        animation: shimmer 1.4s ease-in-out infinite;
+      }
+
+      @keyframes shimmer {
+        to {
+          transform: translateX(100%);
+        }
+      }
+
+      .circle {
+        border-radius: 50%;
+      }
+
+      .toolbar .logo {
+        width: 26px;
+        height: 26px;
+      }
+      .toolbar .title {
+        width: 120px;
+        height: 14px;
+      }
+      .toolbar .search {
+        flex: 1;
+        max-width: 320px;
+        height: 26px;
+        margin-left: auto;
+        border-radius: 999px;
+      }
+      .toolbar .btn {
+        width: 26px;
+        height: 26px;
+      }
+
+      .sidebar .heading {
+        width: 60%;
+        height: 14px;
+        margin-bottom: 4px;
+      }
+      .row {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      .row .dot {
+        flex: none;
+        width: 18px;
+        height: 18px;
+      }
+      .row .label {
+        flex: 1;
+        height: 12px;
+      }
+      .row:nth-child(3n) .label {
+        flex: 0 0 55%;
+      }
+      .row:nth-child(4n + 1) .label {
+        flex: 0 0 70%;
+      }
+
+      /* fake map pins */
+      .pin {
+        position: absolute;
+        width: 14px;
+        height: 14px;
+      }
+
+      .zoom {
+        position: absolute;
+        right: 12px;
+        bottom: 12px;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+      .zoom .bone {
+        width: 30px;
+        height: 30px;
+      }
+
+      /* ---------- loading indicator ---------- */
+      .loading {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 18px;
+        pointer-events: none;
+      }
+
+      .sonar {
+        position: relative;
+        width: 72px;
+        height: 72px;
+      }
+      .sonar span {
+        position: absolute;
+        inset: 0;
+        border: 2px solid rgba(110, 210, 255, 0.7);
+        border-radius: 50%;
+        opacity: 0;
+        animation: ping 2.4s ease-out infinite;
+      }
+      .sonar span:nth-child(2) {
+        animation-delay: 0.8s;
+      }
+      .sonar span:nth-child(3) {
+        animation-delay: 1.6s;
+      }
+      .sonar::after {
+        content: "";
+        position: absolute;
+        left: 50%;
+        top: 50%;
+        width: 10px;
+        height: 10px;
+        margin: -5px 0 0 -5px;
+        border-radius: 50%;
+        background: #6fd2ff;
+        box-shadow: 0 0 12px #6fd2ff;
+      }
+
+      @keyframes ping {
+        0% {
+          transform: scale(0.15);
+          opacity: 0.9;
+        }
+        100% {
+          transform: scale(1.6);
+          opacity: 0;
+        }
+      }
+
+      .loading-text {
+        font-size: 13px;
+        letter-spacing: 0.1em;
+        color: rgba(190, 230, 255, 0.85);
+      }
+      .loading-text::after {
+        content: "";
+        animation: dots 1.5s steps(4, end) infinite;
+      }
+      @keyframes dots {
+        0% {
+          content: "";
+        }
+        25% {
+          content: ".";
+        }
+        50% {
+          content: "..";
+        }
+        75% {
+          content: "...";
+        }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .bone::after,
+        .sonar span,
+        .loading-text::after {
+          animation: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <!-- Loading skeleton. Replace this file with your own build output (keep the name index.html). -->
+    <div class="app" aria-busy="true" aria-label="地图加载中">
+      <header class="toolbar">
+        <div class="bone circle logo"></div>
+        <div class="bone title"></div>
+        <div class="bone search"></div>
+        <div class="bone circle btn"></div>
+        <div class="bone circle btn"></div>
+      </header>
+
+      <aside class="sidebar">
+        <div class="bone heading"></div>
+        <div class="row"><div class="bone circle dot"></div><div class="bone label"></div></div>
+        <div class="row"><div class="bone circle dot"></div><div class="bone label"></div></div>
+        <div class="row"><div class="bone circle dot"></div><div class="bone label"></div></div>
+        <div class="row"><div class="bone circle dot"></div><div class="bone label"></div></div>
+        <div class="row"><div class="bone circle dot"></div><div class="bone label"></div></div>
+        <div class="bone heading" style="margin-top: 10px"></div>
+        <div class="row"><div class="bone circle dot"></div><div class="bone label"></div></div>
+        <div class="row"><div class="bone circle dot"></div><div class="bone label"></div></div>
+        <div class="row"><div class="bone circle dot"></div><div class="bone label"></div></div>
+        <div class="row"><div class="bone circle dot"></div><div class="bone label"></div></div>
+      </aside>
+
+      <main class="map">
+        <div class="bone circle pin" style="left: 22%; top: 30%"></div>
+        <div class="bone circle pin" style="left: 64%; top: 22%"></div>
+        <div class="bone circle pin" style="left: 38%; top: 68%"></div>
+        <div class="bone circle pin" style="left: 76%; top: 58%"></div>
+        <div class="bone circle pin" style="left: 52%; top: 44%"></div>
+
+        <div class="zoom">
+          <div class="bone"></div>
+          <div class="bone"></div>
+        </div>
+
+        <div class="loading">
+          <div class="sonar"><span></span><span></span><span></span></div>
+          <div class="loading-text">地图加载中</div>
+        </div>
+      </main>
+    </div>
+  </body>
+</html>

@@ -1,0 +1,15 @@
+{
+  "name": "subnautica-map",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Subnautica 2 map overlay (Tauri 2)",
+  "scripts": {
+    "tauri": "tauri",
+    "dev": "tauri dev",
+    "build": "tauri build",
+    "check:win": "cd src-tauri && cargo check --target x86_64-pc-windows-msvc"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.13.1"
+  }
+}

@@ -1,0 +1,33 @@
+/*
+ * Injected into the local page (src/index.html) by the Rust side.
+ * Only overlay helpers live here (mode outline / badge) so the page itself
+ * does not need to know about the overlay. Page styles belong in src/.
+ */
+html {
+  transition: opacity 120ms ease-out;
+}
+
+html.sn-mode-interact {
+  outline: 2px solid rgba(64, 196, 255, 0.85);
+  outline-offset: -2px;
+}
+
+#__sn-badge {
+  position: fixed;
+  top: 8px;
+  right: 8px;
+  z-index: 2147483647;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font: 12px/1.4 -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+  color: #e6f7ff;
+  background: rgba(0, 40, 70, 0.8);
+  border: 1px solid rgba(64, 196, 255, 0.6);
+  pointer-events: none;
+  user-select: none;
+  display: none;
+}
+
+html.sn-mode-interact #__sn-badge {
+  display: block;
+}

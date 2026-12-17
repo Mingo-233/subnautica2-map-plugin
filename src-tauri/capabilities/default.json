@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "No IPC permissions. The overlay window loads the remote map site (or the bundled placeholder page) and must NOT be able to call any Tauri command. All control lives on the Rust side (keyboard hook / tray). Do NOT add the overlay window or any remote.urls here.",
+  "windows": [],
+  "permissions": []
+}
