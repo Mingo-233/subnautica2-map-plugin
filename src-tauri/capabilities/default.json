@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "The bundled map has no Tauri IPC permissions. The Rust side handles the keyboard hooks and tray controls.",
-  "windows": [],
-  "permissions": []
+  "description": "Allow the local bundled overlay window to invoke app settings commands.",
+  "windows": ["overlay"],
+  "permissions": ["core:default"]
 }

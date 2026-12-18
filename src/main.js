@@ -2,11 +2,12 @@ import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { CategoryMarkerCanvas, markerRadius, prepareCategoryMarkers } from './category-markers.js';
 import { createPointLabels } from './point-labels.js';
+import { initSettings } from './settings.js';
 import terrain from './terrain.json';
 import './styles.css';
 
 const icons = import.meta.glob([
-  '/node_modules/lucide/icons/{waves,layers,ruler,map-pin,search,external-link,navigation,x,crosshair,locate,plus,minus,chevron-right,chevron-down,eye,eye-off}.svg',
+  '/node_modules/lucide/icons/{waves,layers,ruler,map-pin,search,external-link,navigation,x,crosshair,locate,plus,minus,chevron-right,chevron-down,eye,eye-off,settings,rotate-ccw,circle-help}.svg',
   '/node_modules/lucide/icons/{building-2,landmark,life-buoy,flag,ship,radio,bed-single,database,cpu,box,circuit-board,backpack,puzzle,package,gem,diamond,hexagon,flask-conical,sparkles,recycle,fish,sprout}.svg',
   '/node_modules/lucide/icons/{anvil,battery-charging,cable,coins,flame,grip,layers-3,weight}.svg',
 ], {
@@ -429,6 +430,7 @@ async function loadData() {
 }
 
 renderMeasurement();
+initSettings();
 loadData().catch((error) => {
   console.error(error);
   for (const id of ['catalog-status', 'list-message']) {

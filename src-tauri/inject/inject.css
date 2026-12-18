@@ -34,3 +34,25 @@ html.sn-mode-interact {
 html.sn-mode-interact #__sn-badge {
   display: block;
 }
+
+html.sn-mode-view .app-header,
+html.sn-mode-view .layers-panel,
+html.sn-mode-view .ruler-panel,
+html.sn-mode-view .map-controls,
+html.sn-mode-view .settings-backdrop {
+  display: none !important;
+}
+
+html.sn-mode-view .chart-compass {
+  top: 8px;
+  left: 8px;
+  padding: 4px 5px;
+  min-width: 28px;
+  font-size: 10px;
+}
+
+html.sn-mode-view .chart-bottom {
+  left: 8px;
+  right: 8px;
+  bottom: 8px;
+}

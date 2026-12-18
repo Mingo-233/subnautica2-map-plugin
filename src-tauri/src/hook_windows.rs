@@ -21,7 +21,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WM_KEYUP, WM_QUIT, WM_SYSKEYDOWN, WM_SYSKEYUP,
 };
 
-use crate::state::PAUSED;
+use crate::state::hotkeys_suppressed;
 
 static APP: OnceLock<AppHandle> = OnceLock::new();
 static HOOK_THREAD_ID: AtomicU32 = AtomicU32::new(0);
@@ -155,7 +155,7 @@ fn post_hotkey(hwnd: isize, action: fn(&AppHandle)) {
     }
     post(move |app| {
         let current = unsafe { GetForegroundWindow() };
-        if current.0 as isize != hwnd || PAUSED.load(Ordering::Relaxed) {
+        if current.0 as isize != hwnd || hotkeys_suppressed() {
             return;
         }
         let matched = classify(current) != Foreground::Other;
@@ -189,14 +189,14 @@ unsafe extern "system" fn kb_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> 
                 if up {
                     TOGGLE_HELD.store(false, Ordering::Relaxed);
                 }
-                if down && !PAUSED.load(Ordering::Relaxed)
+                if down && !hotkeys_suppressed()
                     && !TOGGLE_HELD.swap(true, Ordering::Relaxed)
                 {
                     let hwnd = GetForegroundWindow().0 as isize;
                     let swallow = hwnd != 0 && hwnd == MATCHED_FOREGROUND.load(Ordering::Relaxed)
                         && SWALLOW.load(Ordering::Relaxed)
                         && swallowed == 0;
-                    post_hotkey(hwnd, crate::overlay::toggle_from_hotkey);
+                    post_hotkey(hwnd, crate::overlay::toggle);
                     if swallow {
                         SWALLOWED_KEY.store(kb.vkCode, Ordering::Relaxed);
                         return LRESULT(1);
@@ -206,7 +206,7 @@ unsafe extern "system" fn kb_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> 
                 if up {
                     INTERACT_HELD.store(false, Ordering::Relaxed);
                 }
-                if down && !PAUSED.load(Ordering::Relaxed)
+                if down && !hotkeys_suppressed()
                     && !INTERACT_HELD.swap(true, Ordering::Relaxed)
                 {
                     post_hotkey(GetForegroundWindow().0 as isize, crate::overlay::toggle_interact);

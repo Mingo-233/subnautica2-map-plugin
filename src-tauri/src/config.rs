@@ -35,7 +35,7 @@ impl Default for Config {
                 "Subnautica2-WinGDK-Shipping.exe".into(),
                 "Subnautica2.exe".into(),
             ],
-            opacity: 0.85,
+            opacity: 1.0,
             mac_game_apps: Vec::new(),
         }
     }
@@ -44,6 +44,46 @@ impl Default for Config {
 impl Config {
     pub fn clamped_opacity(&self) -> f64 {
         self.opacity.clamp(0.1, 1.0)
+    }
+
+    pub fn validate_and_normalize(mut self) -> Result<Self, String> {
+        self.toggle_key = self.toggle_key.trim().to_string();
+        if key_to_vk(&self.toggle_key).is_none() {
+            return Err(format!("不支持的显示/隐藏快捷键：{}", self.toggle_key));
+        }
+
+        self.interact_key = self.interact_key.trim().to_string();
+        if key_to_vk(&self.interact_key).is_none() {
+            return Err(format!("不支持的穿透模式快捷键：{}", self.interact_key));
+        }
+
+        if self.toggle_key.eq_ignore_ascii_case(&self.interact_key) {
+            return Err("显示/隐藏快捷键与穿透模式快捷键不能相同".into());
+        }
+
+        if !self.opacity.is_finite() {
+            self.opacity = 1.0;
+        }
+        self.opacity = self.opacity.clamp(0.1, 1.0);
+
+        self.game_exe = self
+            .game_exe
+            .into_iter()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .collect();
+        if self.game_exe.is_empty() {
+            return Err("请至少填写一个游戏进程名".into());
+        }
+
+        self.mac_game_apps = self
+            .mac_game_apps
+            .into_iter()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .collect();
+
+        Ok(self)
     }
 
     #[allow(dead_code)]
@@ -167,5 +207,26 @@ mod tests {
             serde_json::from_str(r#"{"opacity":0.5,"mapUrl":"https://x"}"#).unwrap();
         assert_eq!(c.opacity, 0.5);
         assert_eq!(c.toggle_key, "M");
+        assert_eq!(Config::default().opacity, 1.0);
+    }
+
+    #[test]
+    fn config_validation_rejects_invalid_keys_and_duplicates() {
+        let mut c = Config::default();
+        c.toggle_key = "??".into();
+        assert!(c.validate_and_normalize().is_err());
+
+        let mut dup = Config::default();
+        dup.interact_key = "m".into();
+        assert!(dup.validate_and_normalize().is_err());
+
+        let mut ok = Config::default();
+        ok.toggle_key = " F8 ".into();
+        ok.opacity = 2.5;
+        ok.game_exe = vec!["  Subnautica2.exe  ".into(), "".into()];
+        let normalized = ok.validate_and_normalize().unwrap();
+        assert_eq!(normalized.toggle_key, "F8");
+        assert_eq!(normalized.opacity, 1.0);
+        assert_eq!(normalized.game_exe, vec!["Subnautica2.exe"]);
     }
 }

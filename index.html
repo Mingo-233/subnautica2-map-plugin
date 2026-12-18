@@ -25,6 +25,9 @@
         <button class="tool-toggle" id="ruler-toggle" type="button" aria-expanded="true" aria-controls="ruler">
           <span data-icon="ruler" aria-hidden="true"></span>测距
         </button>
+        <button class="tool-toggle" id="settings-toggle" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="settings-modal" hidden>
+          <span data-icon="settings" aria-hidden="true"></span>设置
+        </button>
       </div>
     </header>
 
@@ -124,6 +127,105 @@
         </div>
       </section>
     </main>
+
+    <div class="settings-backdrop" id="settings-modal" hidden>
+      <section class="settings-dialog" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+        <div class="settings-header section-heading">
+          <span class="heading-icon" data-icon="settings" aria-hidden="true"></span>
+          <h2 id="settings-title">悬浮窗设置</h2>
+          <button class="icon-button" id="settings-close" type="button" aria-label="关闭设置">
+            <span data-icon="x" aria-hidden="true"></span>
+          </button>
+        </div>
+
+        <form class="settings-form" id="settings-form">
+          <div class="settings-body">
+            <div class="setting-group">
+              <div class="setting-label-row">
+                <div class="setting-title-with-help">
+                  <span class="setting-title" id="setting-mode-label">交互模式</span>
+                  <span class="help-tip">
+                    <button class="help-trigger" type="button" aria-label="什么是鼠标穿透模式" aria-describedby="mode-help-popover">
+                      <span data-icon="circle-help" aria-hidden="true"></span>
+                    </button>
+                    <span class="help-popover" id="mode-help-popover" role="tooltip">
+                      <strong>鼠标穿透模式有什么用？</strong>
+                      <span>切换后窗口会自动缩小并移至屏幕右上角，当作游戏常驻小地图使用。</span>
+                      <span>期间鼠标操作会直接穿透到游戏，不会误点地图；切回操作模式时会自动恢复原窗口位置与大小。</span>
+                    </span>
+                  </span>
+                </div>
+              </div>
+              <div class="mode-switch" role="group" aria-labelledby="setting-mode-label">
+                <button type="button" class="mode-option is-active" data-mode="interact" aria-pressed="true">操作模式</button>
+                <button type="button" class="mode-option" data-mode="view" aria-pressed="false">鼠标穿透</button>
+              </div>
+            </div>
+
+            <div class="setting-group">
+              <div class="setting-label-row">
+                <label class="setting-title" for="setting-opacity">透明度</label>
+                <output class="setting-value" id="setting-opacity-value" for="setting-opacity">100%</output>
+              </div>
+              <input class="setting-range" id="setting-opacity" type="range" min="10" max="100" step="5" value="100">
+              <div class="opacity-presets" role="group" aria-label="快捷透明度">
+                <button type="button" class="preset-chip" data-opacity="100">100%</button>
+                <button type="button" class="preset-chip" data-opacity="85">85%</button>
+                <button type="button" class="preset-chip" data-opacity="70">70%</button>
+                <button type="button" class="preset-chip" data-opacity="50">50%</button>
+              </div>
+            </div>
+
+            <div class="setting-group">
+              <span class="setting-title">快捷键</span>
+              <div class="setting-grid">
+                <div class="setting-field">
+                  <label for="setting-toggle-key">显示 / 隐藏</label>
+                  <input class="setting-input key-input" id="setting-toggle-key" type="text" autocomplete="off" spellcheck="false" placeholder="M">
+                </div>
+                <div class="setting-field">
+                  <label for="setting-interact-key">穿透切换</label>
+                  <input class="setting-input key-input" id="setting-interact-key" type="text" autocomplete="off" spellcheck="false" placeholder="F9">
+                </div>
+              </div>
+
+              <div class="setting-switches">
+                <label class="switch-row" for="setting-paused">
+                  <span>暂停热键</span>
+                  <input class="switch-input" id="setting-paused" type="checkbox">
+                </label>
+                <label class="switch-row" for="setting-swallow-key" title="在游戏内按下显示/隐藏键时不触发游戏自身按键">
+                  <span>拦截切换键不传给游戏</span>
+                  <input class="switch-input" id="setting-swallow-key" type="checkbox">
+                </label>
+              </div>
+            </div>
+
+            <div class="setting-group">
+              <label class="setting-title" for="setting-game-exe">游戏进程</label>
+              <textarea class="setting-textarea" id="setting-game-exe" rows="3" spellcheck="false" placeholder="每行一个 .exe 进程名，例如 Subnautica2.exe"></textarea>
+            </div>
+
+            <div class="setting-group" id="setting-mac-apps-group" hidden>
+              <label class="setting-title" for="setting-mac-apps">调试测试应用（Dev）</label>
+              <textarea class="setting-textarea" id="setting-mac-apps" rows="2" spellcheck="false" placeholder="每行一个应用名或 Bundle ID"></textarea>
+            </div>
+          </div>
+
+          <p class="settings-status" id="settings-status" role="status" hidden></p>
+
+          <div class="settings-footer">
+            <button class="ghost-button" id="settings-reset" type="button">
+              <span data-icon="rotate-ccw" aria-hidden="true"></span>恢复默认
+            </button>
+            <div class="settings-footer-actions">
+              <button class="clear-button" id="settings-cancel" type="button">取消</button>
+              <button class="primary-button" id="settings-save" type="submit">保存</button>
+            </div>
+          </div>
+        </form>
+      </section>
+    </div>
     <script type="module" src="/src/main.js"></script>
   </body>
 </html>

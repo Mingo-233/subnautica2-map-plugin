@@ -14,7 +14,7 @@
   "app": {
     "windows": [],
     "macOSPrivateApi": true,
-    "withGlobalTauri": false,
+    "withGlobalTauri": true,
     "security": {
       "csp": {
         "default-src": "'self'",

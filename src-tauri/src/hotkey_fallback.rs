@@ -4,9 +4,8 @@
 //! - Bare `toggleKey` / `interactKey` (default `M` / `F9`): registered only while a
 //!   "game" app is frontmost — driven by `foreground_mac` on macOS — to mimic the Windows hook.
 
-use crate::state::{AppState, PAUSED};
+use crate::state::{hotkeys_suppressed, AppState};
 use std::collections::HashSet;
-use std::sync::atomic::Ordering;
 use std::sync::Mutex;
 use tauri::plugin::TauriPlugin;
 use tauri::{AppHandle, Manager, Wry};
@@ -76,7 +75,7 @@ pub fn plugin() -> TauriPlugin<Wry> {
                     }
                 }
             }
-            if PAUSED.load(Ordering::Relaxed) {
+            if hotkeys_suppressed() {
                 return;
             }
             match action_for(shortcut) {

@@ -6,8 +6,12 @@
 use crate::config::{self, Config};
 use crate::state::{AppState, INTERACT};
 use std::sync::atomic::Ordering;
+use std::sync::Mutex;
 use tauri::webview::{NewWindowResponse, PageLoadEvent};
-use tauri::{AppHandle, Manager, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri::{
+    AppHandle, Manager, PhysicalPosition, PhysicalSize, Url, WebviewUrl, WebviewWindow,
+    WebviewWindowBuilder,
+};
 use tauri_plugin_opener::OpenerExt;
 
 #[cfg(windows)]
@@ -18,6 +22,19 @@ use std::sync::atomic::AtomicIsize;
 use windows::Win32::{Foundation::HWND, UI::WindowsAndMessaging::ClipCursor};
 
 pub const LABEL: &str = "overlay";
+
+const MINIMAP_WIDTH: f64 = 340.0;
+const MINIMAP_HEIGHT: f64 = 260.0;
+const MINIMAP_MARGIN: f64 = 20.0;
+
+#[derive(Clone, Copy)]
+struct SavedBounds {
+    position: PhysicalPosition<i32>,
+    size: PhysicalSize<u32>,
+}
+
+/// Normal-mode window geometry saved before shrinking to the top-right minimap.
+static SAVED_BOUNDS: Mutex<Option<SavedBounds>> = Mutex::new(None);
 
 /// Game window to reactivate when the map gives up input.
 #[cfg(windows)]
@@ -58,7 +75,7 @@ fn init_script(cfg: &Config) -> String {
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', add);
   else add();
 }})();
-window.__SN_INITIAL__ = {{ opacity: {opacity}, mode: "view" }};
+window.__SN_INITIAL__ = {{ opacity: {opacity}, mode: "interact" }};
 {js}"#,
         css = INJECT_CSS,
         opacity = cfg.clamped_opacity(),
@@ -80,13 +97,13 @@ pub fn create(app: &AppHandle, cfg: &Config) -> tauri::Result<()> {
     let app_for_links = app.clone();
     let win = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App(ENTRY.into()))
         .title("Subnautica Map")
-        .decorations(false)
+        .decorations(true)
         .transparent(true)
         .always_on_top(!cfg!(windows))
         .skip_taskbar(true)
         .visible(false) // hidden at startup; hotkey shows it
         .focused(false)
-        .focusable(!cfg!(windows))
+        .focusable(true)
         .resizable(true)
         .inner_size(900.0, 700.0)
         .min_inner_size(240.0, 180.0)
@@ -121,7 +138,7 @@ pub fn create(app: &AppHandle, cfg: &Config) -> tauri::Result<()> {
         crate::hook_windows::OVERLAY_HWND.store(h.0 as isize, Ordering::Relaxed);
     }
 
-    apply_mode(&win, false);
+    apply_mode(&win, INTERACT.load(Ordering::Relaxed));
     Ok(())
 }
 
@@ -147,18 +164,11 @@ pub fn toggle(app: &AppHandle) {
     }
 }
 
-#[cfg(windows)]
-pub fn toggle_from_hotkey(app: &AppHandle) {
-    if is_visible(app) {
-        hide(app);
-    } else {
-        set_interact(app, true);
-        show(app);
-    }
-}
-
 pub fn show(app: &AppHandle) {
     let Some(w) = get(app) else { return };
+    if !INTERACT.load(Ordering::Relaxed) {
+        set_interact(app, true);
+    }
     let interact = INTERACT.load(Ordering::Relaxed);
 
     #[cfg(windows)]
@@ -176,6 +186,7 @@ pub fn show(app: &AppHandle) {
 }
 
 pub fn hide(app: &AppHandle) {
+    crate::state::SETTINGS_OPEN.store(false, Ordering::Relaxed);
     if let Some(w) = get(app) {
         #[cfg(windows)]
         restore_game_focus();
@@ -215,6 +226,57 @@ pub fn sync_game_foreground(app: &AppHandle) {
     }
 }
 
+fn enter_minimap_bounds(w: &WebviewWindow) {
+    {
+        let mut saved = SAVED_BOUNDS.lock().unwrap();
+        if saved.is_none() {
+            if let (Ok(position), Ok(size)) = (w.outer_position(), w.inner_size()) {
+                *saved = Some(SavedBounds { position, size });
+            }
+        }
+    }
+
+    let monitor = w
+        .current_monitor()
+        .ok()
+        .flatten()
+        .or_else(|| w.primary_monitor().ok().flatten());
+
+    if let Some(m) = monitor {
+        let scale = m.scale_factor();
+        let area = m.work_area();
+        let width = ((MINIMAP_WIDTH * scale).round() as u32).min(area.size.width);
+        let height = ((MINIMAP_HEIGHT * scale).round() as u32).min(area.size.height);
+        let margin = (MINIMAP_MARGIN * scale).round() as i32;
+        let x = (area.position.x + area.size.width as i32 - width as i32 - margin)
+            .max(area.position.x);
+        let y = area.position.y + margin;
+
+        let _ = w.set_size(PhysicalSize::new(width, height));
+        let _ = w.set_position(PhysicalPosition::new(x, y));
+    } else {
+        let scale = w.scale_factor().unwrap_or(1.0);
+        let width = (MINIMAP_WIDTH * scale).round() as u32;
+        let height = (MINIMAP_HEIGHT * scale).round() as u32;
+        let _ = w.set_size(PhysicalSize::new(width, height));
+    }
+}
+
+fn restore_saved_bounds(w: &WebviewWindow) {
+    let saved = SAVED_BOUNDS.lock().unwrap().take();
+    if let Some(bounds) = saved {
+        let _ = w.set_size(bounds.size);
+        let _ = w.set_position(bounds.position);
+    }
+}
+
+/// Restore normal window geometry before persisting window state on app exit.
+pub fn restore_bounds_if_minimap(app: &AppHandle) {
+    if let Some(w) = get(app) {
+        restore_saved_bounds(&w);
+    }
+}
+
 fn apply_mode(w: &WebviewWindow, interact: bool) {
     let _ = w.set_ignore_cursor_events(!interact);
     // Native title bar in interact mode → drag / resize without giving the page any IPC.
@@ -226,7 +288,7 @@ fn apply_mode(w: &WebviewWindow, interact: bool) {
 }
 
 pub fn set_interact(app: &AppHandle, interact: bool) {
-    INTERACT.store(interact, Ordering::Relaxed);
+    let prev = INTERACT.swap(interact, Ordering::Relaxed);
     if let Some(w) = get(app) {
         let visible = w.is_visible().unwrap_or(false);
         #[cfg(windows)]
@@ -237,9 +299,27 @@ pub fn set_interact(app: &AppHandle, interact: bool) {
         } else if !interact {
             restore_game_focus();
         }
-        apply_mode(&w, interact);
-        if interact && visible {
-            let _ = w.set_focus();
+
+        if !interact && prev {
+            // Save normal bounds before removing decorations and shrinking to minimap.
+            {
+                let mut saved = SAVED_BOUNDS.lock().unwrap();
+                if saved.is_none() {
+                    if let (Ok(position), Ok(size)) = (w.outer_position(), w.inner_size()) {
+                        *saved = Some(SavedBounds { position, size });
+                    }
+                }
+            }
+            apply_mode(&w, false);
+            enter_minimap_bounds(&w);
+        } else if interact {
+            apply_mode(&w, true);
+            restore_saved_bounds(&w);
+            if visible {
+                let _ = w.set_focus();
+            }
+        } else {
+            apply_mode(&w, false);
         }
     }
     crate::tray::sync(app);
@@ -249,32 +329,23 @@ pub fn toggle_interact(app: &AppHandle) {
     set_interact(app, !INTERACT.load(Ordering::Relaxed));
 }
 
-pub fn set_opacity(app: &AppHandle, opacity: f64) {
-    let state = app.state::<AppState>();
-    let cfg = {
-        let mut c = state.config.lock().unwrap();
-        c.opacity = opacity.clamp(0.1, 1.0);
-        c.clone()
+pub fn preview_opacity(app: &AppHandle, opacity: f64) {
+    let clamped = if opacity.is_finite() {
+        opacity.clamp(0.1, 1.0)
+    } else {
+        1.0
     };
-    if let Err(e) = config::save(app, &cfg) {
-        eprintln!("save config failed: {e}");
-    }
     if let Some(w) = get(app) {
-        sync_page(&w);
-    }
-    crate::tray::sync(app);
-}
-
-/// Reload the local page.
-pub fn reload_page(app: &AppHandle) {
-    if let Some(w) = get(app) {
-        let _ = w.eval("location.reload()");
+        let _ = w.eval(format!(
+            "window.__snOverlay && window.__snOverlay.setOpacity({clamped});"
+        ));
     }
 }
 
-/// Re-read config.json from disk and apply everything (hotkeys, exe list, opacity) + reload page.
-pub fn reload_config(app: &AppHandle) {
-    let cfg = config::load(app);
+pub fn apply_config(app: &AppHandle, new_cfg: Config) -> Result<Config, String> {
+    let cfg = new_cfg.validate_and_normalize()?;
+    config::save(app, &cfg).map_err(|e| format!("保存设置失败：{e}"))?;
+    config::set_game_exes(&cfg.game_exe);
     *app.state::<AppState>().config.lock().unwrap() = cfg.clone();
 
     #[cfg(windows)]
@@ -282,6 +353,23 @@ pub fn reload_config(app: &AppHandle) {
     #[cfg(not(windows))]
     crate::hotkey_fallback::refresh(app);
 
-    reload_page(app);
+    if let Some(w) = get(app) {
+        sync_page(&w);
+    }
     crate::tray::sync(app);
+    Ok(cfg)
+}
+
+pub fn open_settings(app: &AppHandle) {
+    show(app);
+    if let Some(w) = get(app) {
+        let _ = w.eval("window.__snOpenSettings && window.__snOpenSettings();");
+    }
+}
+
+/// Reload the local page.
+pub fn reload_page(app: &AppHandle) {
+    if let Some(w) = get(app) {
+        let _ = w.eval("location.reload()");
+    }
 }

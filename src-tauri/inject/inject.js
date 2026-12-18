@@ -6,7 +6,7 @@
 (() => {
   if (window.__snOverlay) return;
 
-  const initial = window.__SN_INITIAL__ || { opacity: 1, mode: 'view' };
+  const initial = window.__SN_INITIAL__ || { opacity: 1, mode: 'interact' };
   const state = { opacity: initial.opacity, mode: initial.mode };
 
   const root = () => document.documentElement;
@@ -24,6 +24,7 @@
     if (!el) return;
     el.style.opacity = String(state.opacity);
     el.classList.toggle('sn-mode-interact', state.mode === 'interact');
+    el.classList.toggle('sn-mode-view', state.mode === 'view');
     ensureBadge();
   };
 
@@ -35,8 +36,13 @@
       apply();
     },
     setMode(m) {
-      state.mode = m === 'interact' ? 'interact' : 'view';
+      const next = m === 'interact' ? 'interact' : 'view';
+      const changed = state.mode !== next;
+      state.mode = next;
       apply();
+      if (changed) {
+        requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
+      }
     },
     get state() {
       return { ...state };

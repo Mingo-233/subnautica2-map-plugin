@@ -8,10 +8,9 @@
 //! Difference from Windows: a registered global shortcut is swallowed, so while the test
 //! app is frontmost it does not receive `M` (≈ `swallowToggleKey = true`).
 
-use crate::state::{AppState, PAUSED};
+use crate::state::{hotkeys_suppressed, AppState};
 use objc2::rc::autoreleasepool;
 use objc2_app_kit::NSWorkspace;
-use std::sync::atomic::Ordering;
 use std::sync::Mutex;
 use std::time::Duration;
 use tauri::{AppHandle, Manager};
@@ -71,6 +70,6 @@ fn tick(app: &AppHandle) {
         }
     }
 
-    let active = is_game && !PAUSED.load(Ordering::Relaxed);
+    let active = is_game && !hotkeys_suppressed();
     crate::hotkey_fallback::set_game_keys_active(app, active);
 }

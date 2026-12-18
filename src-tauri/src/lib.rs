@@ -13,11 +13,76 @@ mod hotkey_fallback;
 #[cfg(target_os = "macos")]
 mod foreground_mac;
 
-use tauri::{Manager, RunEvent, WindowEvent};
+use serde::Serialize;
+use std::sync::atomic::Ordering;
+use tauri::{AppHandle, Manager, RunEvent, State, WindowEvent};
 use tauri_plugin_window_state::StateFlags;
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SettingsPayload {
+    config: config::Config,
+    defaults: config::Config,
+    interact: bool,
+    paused: bool,
+    platform: &'static str,
+    is_dev: bool,
+}
+
+#[tauri::command]
+fn get_settings(state: State<'_, state::AppState>) -> SettingsPayload {
+    let platform = if cfg!(windows) {
+        "windows"
+    } else if cfg!(target_os = "macos") {
+        "macos"
+    } else {
+        "linux"
+    };
+    SettingsPayload {
+        config: state.config(),
+        defaults: config::Config::default(),
+        interact: state::INTERACT.load(Ordering::Relaxed),
+        paused: state::PAUSED.load(Ordering::Relaxed),
+        platform,
+        is_dev: cfg!(debug_assertions),
+    }
+}
+
+#[tauri::command]
+fn save_settings(
+    app: AppHandle,
+    config: config::Config,
+    interact: Option<bool>,
+    paused: Option<bool>,
+) -> Result<config::Config, String> {
+    let saved = overlay::apply_config(&app, config)?;
+    if let Some(p) = paused {
+        state::PAUSED.store(p, Ordering::Relaxed);
+    }
+    if let Some(mode) = interact {
+        overlay::set_interact(&app, mode);
+    }
+    Ok(saved)
+}
+
+#[tauri::command]
+fn preview_opacity(app: AppHandle, opacity: f64) {
+    overlay::preview_opacity(&app, opacity);
+}
+
+#[tauri::command]
+fn set_settings_open(app: AppHandle, open: bool) {
+    state::SETTINGS_OPEN.store(open, Ordering::Relaxed);
+    #[cfg(not(windows))]
+    if open {
+        hotkey_fallback::set_game_keys_active(&app, false);
+    }
+    #[cfg(windows)]
+    let _ = app;
+}
+
 /// Only position / size are persisted — never visibility or decorations
-/// (the overlay must start hidden and in view mode).
+/// (the overlay must start hidden and in interact mode).
 pub(crate) fn window_state_flags() -> StateFlags {
     StateFlags::POSITION | StateFlags::SIZE
 }
@@ -42,6 +107,12 @@ pub fn run() {
     }
 
     let app = builder
+        .invoke_handler(tauri::generate_handler![
+            get_settings,
+            save_settings,
+            preview_opacity,
+            set_settings_open
+        ])
         .setup(|app| {
             // Tray-only app on macOS: no Dock icon.
             #[cfg(target_os = "macos")]
