@@ -118,7 +118,9 @@ pub fn create(app: &AppHandle, cfg: &Config) -> tauri::Result<()> {
         .on_new_window(move |url, _| {
             if matches!(
                 url.as_str(),
-                "https://wiki.subnautica.com/sn2/Proteus_Map" | "https://map.subnauticawiki.com/"
+                "https://wiki.subnautica.com/sn2/Proteus_Map"
+                    | "https://map.subnauticawiki.com/"
+                    | crate::player_position::UE4SS_RELEASES_URL
             ) {
                 if let Err(err) = app_for_links.opener().open_url(url.as_str(), None::<&str>) {
                     eprintln!("could not open map source: {err}");

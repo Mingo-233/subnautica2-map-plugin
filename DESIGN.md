@@ -323,12 +323,54 @@ Win10/11 基本都已预装。NSIS 安装包默认的 `webviewInstallMode` 为 `
 
 ## 9. 后续扩展：实时玩家位置（可选）
 
+本地悬浮窗已切换为自研 Leaflet 离线地图（[src/main.js](src/main.js)，使用 `L.CRS.Simple` 与游戏世界笛卡尔坐标 `toMap = ({ x, y }) => L.latLng(-y, x)`），实时定位作为**可选增强功能**独立叠加，不影响纯外部悬浮窗模式。
+
 ```mermaid
 flowchart LR
-    G["游戏 + UE4SS Lua 模组<br/>定时读取玩家坐标"] -->|"写文件 / 本地 HTTP / WebSocket"| R["Tauri Rust 侧"]
-    R -->|"window.eval 注入"| M["地图网页<br/>绘制'我的位置'标记"]
+    G["游戏 + UE4SS Lua 脚本<br/>SubnauticaMapBridge/scripts/main.lua"] -->|"节流写入临时 JSON"| F["%TEMP%\\subnautica-map-pos.json"]
+    F -->|"悬浮窗显示时每 250ms 轮询"| R["Tauri Rust 侧"]
+    R -->|"Tauri Event 推送"| M["本地 Leaflet 地图<br/>玩家标记 + 朝向 + 深度"]
 ```
 
-- 深海迷航 2 基于 UE5，社区已有 UE4SS 加载器，Lua 脚本可以读取玩家 Pawn 的坐标
-- 需要确认：地图网站使用的地图库（是否为 Leaflet 等可注入标记的库），以及游戏坐标到地图坐标的换算关系
-- 这一步需要往游戏里装 UE4SS，属于"模组"范畴，与第一版的"纯外部悬浮窗"相互独立
+### 9.1 脚本部署与游戏目录定位
+
+- **UE4SS 本体不内置、不代下**：不打包第三方 DLL，避免安装包膨胀、杀软误报及版本滞后。开启功能前自动检测游戏目录是否已安装 UE4SS；未安装时在设置页提供官方地址与简短安装指引，已安装则一键写入联动脚本。
+- **游戏目录定位**：
+  1. 优先自动扫描 Windows Steam 注册表并解析 `libraryfolders.vdf`，定位《深海迷航 2》的 `Binaries\Win64`（或 `WinGDK`）目录；
+  2. 游戏运行过时，可通过 [win_util.rs](src-tauri/src/win_util.rs) 获取的完整 exe 路径自动记忆目录；
+  3. 设置页保留手动填写/修改游戏目录作为兜底。
+- **写入与生效时机**：
+  - 仅在用户在设置中主动开启「实时定位」时写入，不静默修改游戏目录。
+  - 将通过 `include_str!` 内置的 Lua 脚本写入 `<Binaries>/<Win64|WinGDK>/ue4ss/Mods/SubnauticaMapBridge/scripts/main.lua`（并写入 `enabled.txt`）。
+  - **游戏未启动时开启**：下次启动游戏直接生效，无需重启；**游戏运行中开启**：提示用户重启游戏后生效。
+  - 后续软件升级时，如已启用且检测到旧版 `SubnauticaMapBridge`，自动同步更新脚本；设置页提供「移除联动脚本」一键清理。
+
+### 9.2 通信协议与读写策略
+
+- **为何选择临时 JSON 文件**：UE4SS 内置标准 Lua 环境默认不含 `luasocket`/HTTP 库，使用标准库 `io.open` 写临时文件零依赖、最稳定，也便于在 macOS 上用本地模拟文件调试。
+- **文件路径**：Windows 为 `%TEMP%\subnautica-map-pos.json`（macOS 调试对应 `$TMPDIR/subnautica-map-pos.json`）。
+- **JSON 格式**：
+  ```json
+  {
+    "x": -1234.5,
+    "y": 3456.7,
+    "z": -85.2,
+    "yaw": 120.5,
+    "updatedAt": 1734500000
+  }
+  ```
+- **写入节流与容错**：
+  - Lua 侧每 **250~500ms** 采样一次，仅在位移超过 **0.5 m** 或朝向变化超过 **3°** 时才通过 `io.open(path, "w")` 一次性写入并关闭（Windows 下 `os.rename` 无法原子覆盖已存在文件，故直接覆盖写）。
+  - Rust 侧仅在**悬浮窗可见且实时定位已开启**时每 **250ms** 轻量轮询该文件；若极偶尔遇到文件占用或半写入导致解析失败，直接忽略该帧等待下次轮询。
+
+### 9.3 地图前端展示
+
+- 在 Leaflet 上渲染玩家实时标记（带朝向箭头）与当前深度/坐标信息；
+- 提供「定位到玩家 / 跟随玩家」开关，用户手动拖动地图时自动取消跟随；
+- 若长时间未收到新坐标或文件不存在，标记灰显/隐藏并在状态栏提示“等待游戏坐标”。
+
+### 9.4 Windows 实机待验证清单
+
+- [ ] 确认当前版本《深海迷航 2》能正常加载 UE4SS，核实 `Win64` / `WinGDK` 目录及 Mod 启用方式（`enabled.txt` / `mods.txt`）
+- [ ] 验证主菜单、读档、游泳、进出基地、驾驶载具等状态下读取 `PlayerController` / `Pawn` / `PlayerCameraManager` 坐标与朝向不会报错或卡点
+- [ ] 对照 2~3 个已知地标（如救生舱）校准 UE5 坐标到地图坐标的单位换算（默认按厘米 `÷ 100` 转米）、轴向正负号及 `yaw` 零度方向

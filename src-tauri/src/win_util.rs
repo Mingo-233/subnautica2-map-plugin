@@ -7,8 +7,8 @@ use windows::Win32::System::Threading::{
 };
 use windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId;
 
-/// Exe file name (e.g. `Subnautica2-Win64-Shipping.exe`) of the process owning `hwnd`.
-pub fn exe_name_of(hwnd: HWND) -> Option<String> {
+/// Full exe path of the process owning `hwnd`.
+pub fn exe_path_of(hwnd: HWND) -> Option<String> {
     unsafe {
         if hwnd.0.is_null() {
             return None;
@@ -24,7 +24,6 @@ pub fn exe_name_of(hwnd: HWND) -> Option<String> {
         let res = QueryFullProcessImageNameW(handle, PROCESS_NAME_WIN32, PWSTR(buf.as_mut_ptr()), &mut len);
         let _ = CloseHandle(handle);
         res.ok()?;
-        let path = String::from_utf16_lossy(&buf[..len as usize]);
-        path.rsplit(['\\', '/']).next().map(str::to_string)
+        Some(String::from_utf16_lossy(&buf[..len as usize]))
     }
 }

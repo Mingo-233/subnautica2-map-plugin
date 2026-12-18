@@ -22,6 +22,10 @@ pub struct Config {
     /// macOS testing only: while one of these apps is frontmost, the bare `toggleKey` /
     /// `interactKey` work like on Windows. Matches bundle id or app name (case-insensitive).
     pub mac_game_apps: Vec<String>,
+    /// Enable live player position tracking via UE4SS Lua bridge temp JSON.
+    pub player_tracking: bool,
+    /// Optional Subnautica 2 install directory (or Binaries/Win64 directory).
+    pub game_dir: String,
 }
 
 impl Default for Config {
@@ -37,6 +41,8 @@ impl Default for Config {
             ],
             opacity: 1.0,
             mac_game_apps: Vec::new(),
+            player_tracking: false,
+            game_dir: String::new(),
         }
     }
 }
@@ -82,6 +88,8 @@ impl Config {
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty())
             .collect();
+
+        self.game_dir = self.game_dir.trim().to_string();
 
         Ok(self)
     }

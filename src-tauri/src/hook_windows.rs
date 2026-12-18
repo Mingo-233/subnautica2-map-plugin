@@ -58,7 +58,16 @@ fn classify(hwnd: HWND) -> Foreground {
         return Foreground::Overlay;
     }
     let matches_game = |window| {
-        crate::win_util::exe_name_of(window).is_some_and(|name| crate::config::is_game_exe(&name))
+        crate::win_util::exe_path_of(window).is_some_and(|path| {
+            let matched = path
+                .rsplit(['\\', '/'])
+                .next()
+                .is_some_and(crate::config::is_game_exe);
+            if matched {
+                crate::player_position::remember_game_exe_path(&path);
+            }
+            matched
+        })
     };
     if matches_game(hwnd) || (owner != hwnd && matches_game(owner)) {
         Foreground::Game(hwnd)

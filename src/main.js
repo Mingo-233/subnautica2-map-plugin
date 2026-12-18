@@ -2,6 +2,7 @@ import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { CategoryMarkerCanvas, markerRadius, prepareCategoryMarkers } from './category-markers.js';
 import { createPointLabels } from './point-labels.js';
+import { initPlayerPosition } from './player-position.js';
 import { initSettings } from './settings.js';
 import terrain from './terrain.json';
 import './styles.css';
@@ -431,6 +432,7 @@ async function loadData() {
 
 renderMeasurement();
 initSettings();
+initPlayerPosition(map, toMap);
 loadData().catch((error) => {
   console.error(error);
   for (const id of ['catalog-status', 'list-message']) {

@@ -1,5 +1,6 @@
 mod config;
 mod overlay;
+mod player_position;
 mod state;
 mod tray;
 
@@ -81,6 +82,51 @@ fn set_settings_open(app: AppHandle, open: bool) {
     let _ = app;
 }
 
+#[tauri::command]
+fn get_bridge_status(
+    state: State<'_, state::AppState>,
+    game_dir: Option<String>,
+) -> player_position::BridgeStatus {
+    let cfg = state.config();
+    let dir = game_dir.unwrap_or(cfg.game_dir);
+    player_position::inspect_bridge(cfg.player_tracking, &dir)
+}
+
+#[tauri::command]
+fn detect_game_dir() -> Option<String> {
+    player_position::detect_game_dir().map(|p| p.to_string_lossy().into_owned())
+}
+
+#[tauri::command]
+fn install_position_bridge(
+    app: AppHandle,
+    game_dir: Option<String>,
+) -> Result<player_position::BridgeStatus, String> {
+    let cfg = app.state::<state::AppState>().config();
+    let dir = game_dir.unwrap_or(cfg.game_dir);
+    player_position::install_bridge(cfg.player_tracking, &dir)
+}
+
+#[tauri::command]
+fn remove_position_bridge(
+    app: AppHandle,
+    game_dir: Option<String>,
+) -> Result<player_position::BridgeStatus, String> {
+    let cfg = app.state::<state::AppState>().config();
+    let dir = game_dir.unwrap_or(cfg.game_dir);
+    player_position::remove_bridge(cfg.player_tracking, &dir)
+}
+
+#[tauri::command]
+fn get_player_position(
+    state: State<'_, state::AppState>,
+) -> Option<player_position::PlayerPosition> {
+    if !state.config().player_tracking {
+        return None;
+    }
+    player_position::read_current_position()
+}
+
 /// Only position / size are persisted — never visibility or decorations
 /// (the overlay must start hidden and in interact mode).
 pub(crate) fn window_state_flags() -> StateFlags {
@@ -111,7 +157,12 @@ pub fn run() {
             get_settings,
             save_settings,
             preview_opacity,
-            set_settings_open
+            set_settings_open,
+            get_bridge_status,
+            detect_game_dir,
+            install_position_bridge,
+            remove_position_bridge,
+            get_player_position
         ])
         .setup(|app| {
             // Tray-only app on macOS: no Dock icon.
@@ -124,6 +175,8 @@ pub fn run() {
 
             overlay::create(&handle, &cfg)?;
             tray::create(&handle)?;
+            player_position::sync_if_installed(&cfg);
+            player_position::start_polling(handle.clone());
 
             #[cfg(windows)]
             hook_windows::start(handle.clone(), cfg.toggle_vk(), cfg.interact_vk(), cfg.swallow_toggle_key);

@@ -116,8 +116,10 @@
           <div class="map-readouts">
             <div class="map-scale" id="map-scale" aria-label="比例尺"></div>
             <div class="cursor-coordinates" id="cursor-coordinates" title="游戏世界坐标（米）">X —　Y —</div>
+            <div class="player-readout" id="player-readout" aria-live="polite" hidden>玩家位置：等待游戏坐标…</div>
           </div>
           <div class="map-controls" aria-label="地图控制">
+            <button class="icon-button" id="locate-player" type="button" title="定位并跟随玩家" aria-label="定位并跟随玩家" aria-pressed="false" hidden><span data-icon="navigation" aria-hidden="true"></span></button>
             <button class="icon-button" id="overview" type="button" title="地图全览" aria-label="地图全览"><span data-icon="locate" aria-hidden="true"></span></button>
             <div class="zoom-controls">
               <button class="icon-button" id="zoom-in" type="button" title="放大" aria-label="放大"><span data-icon="plus" aria-hidden="true"></span></button>
@@ -204,6 +206,50 @@
             <div class="setting-group">
               <label class="setting-title" for="setting-game-exe">游戏进程</label>
               <textarea class="setting-textarea" id="setting-game-exe" rows="3" spellcheck="false" placeholder="每行一个 .exe 进程名，例如 Subnautica2.exe"></textarea>
+            </div>
+
+            <div class="setting-group" id="setting-tracking-group">
+              <div class="setting-label-row">
+                <div class="setting-title-with-help">
+                  <span class="setting-title">实时玩家位置（UE4SS）</span>
+                  <span class="help-tip">
+                    <button class="help-trigger" type="button" aria-label="实时玩家位置说明" aria-describedby="tracking-help-popover">
+                      <span data-icon="circle-help" aria-hidden="true"></span>
+                    </button>
+                    <span class="help-popover" id="tracking-help-popover" role="tooltip">
+                      <strong>如何启用实时位置？</strong>
+                      <span>1. 先在游戏目录安装 UE4SS（本工具不内置 UE4SS 本体）。</span>
+                      <span>2. 点击「写入联动脚本」，下次启动游戏后地图即可显示当前位置与朝向。</span>
+                    </span>
+                  </span>
+                </div>
+              </div>
+
+              <label class="switch-row" for="setting-player-tracking">
+                <span>启用实时定位</span>
+                <input class="switch-input" id="setting-player-tracking" type="checkbox">
+              </label>
+
+              <div class="setting-field">
+                <label for="setting-game-dir">游戏安装目录（自动扫描 Steam）</label>
+                <div class="input-with-action">
+                  <input class="setting-input" id="setting-game-dir" type="text" autocomplete="off" spellcheck="false" placeholder="留空自动扫描 Steam，或填写游戏目录 / Win64 路径">
+                  <button class="clear-button compact-button" id="bridge-scan" type="button">扫描</button>
+                </div>
+              </div>
+
+              <div class="bridge-status-card" id="bridge-status-card">
+                <p class="bridge-status-text" id="bridge-status-text">点击「扫描」检测游戏目录与 UE4SS 状态。</p>
+                <a class="bridge-link" id="bridge-ue4ss-link" href="https://github.com/UE4SS-RE/RE-UE4SS/releases" target="_blank" rel="noopener noreferrer" hidden>
+                  前往下载 UE4SS <span data-icon="external-link" aria-hidden="true"></span>
+                </a>
+                <p class="bridge-file-hint" id="bridge-file-hint" hidden></p>
+              </div>
+
+              <div class="bridge-actions">
+                <button class="primary-button compact-button" id="bridge-install" type="button">写入联动脚本</button>
+                <button class="clear-button compact-button" id="bridge-remove" type="button" hidden>移除脚本</button>
+              </div>
             </div>
 
             <div class="setting-group" id="setting-mac-apps-group" hidden>
