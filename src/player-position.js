@@ -1,20 +1,12 @@
 import L from 'leaflet';
 
 const STALE_AFTER_MS = 10_000;
+const MINIMAP_ZOOM = -0.5;
+const PLAYER_MARKER_SIZE = 40;
 
 function formatDepth(z) {
   if (typeof z !== 'number' || !Number.isFinite(z)) return '深度未知';
   return z > 0 ? `海拔 ${Math.round(z)} m` : `深度 ${Math.round(Math.abs(z))} m`;
-}
-
-function buildMarkerHtml(yaw) {
-  const hasYaw = typeof yaw === 'number' && Number.isFinite(yaw);
-  const rotation = hasYaw ? ` style="transform: rotate(${yaw.toFixed(1)}deg)"` : '';
-  return `<div class="player-marker-inner${hasYaw ? ' has-heading' : ''}">
-    <span class="player-pulse" aria-hidden="true"></span>
-    <span class="player-heading"${rotation} aria-hidden="true"></span>
-    <span class="player-core" aria-hidden="true"></span>
-  </div>`;
 }
 
 export function initPlayerPosition(map, toMap) {
@@ -28,12 +20,17 @@ export function initPlayerPosition(map, toMap) {
     return { setEnabled: () => {} };
   }
 
+  const playerPane = map.createPane('playerPosition');
+  playerPane.style.zIndex = '625';
+
   let enabled = false;
   let following = false;
+  let minimap = window.__snOverlay?.state.mode === 'view';
   let lastPose = null;
   let lastReceivedAt = 0;
   let marker = null;
   let staleTimer = null;
+  let zooming = false;
 
   function updateFollowButton() {
     locateBtn.hidden = !enabled;
@@ -68,35 +65,51 @@ export function initPlayerPosition(map, toMap) {
     }
   }
 
-  function renderPose(pose, centerNow = false) {
+  function updateMinimapView() {
+    if (minimap && enabled && lastPose) {
+      map.setView(toMap(lastPose), MINIMAP_ZOOM, { animate: false });
+    }
+  }
+
+  function renderPose(pose) {
     if (!pose || !Number.isFinite(pose.x) || !Number.isFinite(pose.y)) return;
     lastPose = pose;
     lastReceivedAt = Date.now();
 
     const latLng = toMap({ x: pose.x, y: pose.y });
-    const icon = L.divIcon({
-      className: 'player-marker',
-      html: buildMarkerHtml(pose.yaw),
-      iconSize: [28, 28],
-      iconAnchor: [14, 14],
-    });
-
     if (!marker) {
       marker = L.marker(latLng, {
-        icon,
-        zIndexOffset: 1000,
+        pane: 'playerPosition',
+        icon: L.divIcon({
+          className: 'player-marker',
+          html: `<div class="player-marker-inner">
+            <span class="player-pulse" aria-hidden="true"></span>
+            <span class="player-heading" aria-hidden="true" hidden></span>
+            <span class="player-core" aria-hidden="true"></span>
+          </div>`,
+          iconSize: [PLAYER_MARKER_SIZE, PLAYER_MARKER_SIZE],
+          iconAnchor: [PLAYER_MARKER_SIZE / 2, PLAYER_MARKER_SIZE / 2],
+        }),
         keyboard: false,
       }).addTo(map);
     } else {
       marker.setLatLng(latLng);
-      marker.setIcon(icon);
+    }
+
+    // Keep the marker DOM so the pulse animation continues between position updates.
+    const heading = marker.getElement()?.querySelector('.player-heading');
+    if (heading) {
+      heading.hidden = !Number.isFinite(pose.yaw);
+      if (!heading.hidden) heading.style.transform = `rotate(${pose.yaw.toFixed(1)}deg)`;
     }
 
     const tooltip = `当前位置 · X ${Math.round(pose.x)}  Y ${Math.round(pose.y)} · ${formatDepth(pose.z)}`;
-    marker.bindTooltip(tooltip, { direction: 'top', offset: [0, -12] });
+    marker.bindTooltip(tooltip, { direction: 'top', offset: [0, -25] });
 
-    if (following || centerNow) {
-      map.panTo(latLng, { animate: !centerNow, duration: 0.25 });
+    if (minimap) {
+      updateMinimapView();
+    } else if (following && !zooming) {
+      map.panTo(latLng, { animate: true, duration: 0.25 });
     }
     updateReadout();
   }
@@ -115,7 +128,7 @@ export function initPlayerPosition(map, toMap) {
     try {
       const pose = await invoke('get_player_position');
       if (enabled && pose) {
-        renderPose(pose, false);
+        renderPose(pose);
       }
     } catch {
       // ignore
@@ -163,10 +176,25 @@ export function initPlayerPosition(map, toMap) {
       updateFollowButton();
     }
   });
+  map.on('zoomstart', () => { zooming = true; });
+  map.on('zoomend', () => {
+    zooming = false;
+    // A zoom animation started in operation mode may finish after the mode switch.
+    if (minimap) requestAnimationFrame(updateMinimapView);
+  });
+  map.on('resize', updateMinimapView);
+
+  window.addEventListener('sn:mode-changed', (event) => {
+    minimap = event.detail?.mode === 'view';
+    if (minimap && enabled) {
+      map.closePopup();
+      updateMinimapView();
+    }
+  });
 
   listen('player-position', (event) => {
     if (!enabled) return;
-    renderPose(event.payload, false);
+    renderPose(event.payload);
   }).catch(() => {});
 
   window.addEventListener('sn:tracking-changed', (event) => {

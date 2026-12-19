@@ -101,7 +101,7 @@ pub fn create(app: &AppHandle, cfg: &Config) -> tauri::Result<()> {
         .transparent(true)
         .always_on_top(!cfg!(windows))
         .skip_taskbar(true)
-        .visible(false) // hidden at startup; hotkey shows it
+        .visible(false) // shown after setup completes
         .focused(false)
         .focusable(true)
         .resizable(true)
@@ -182,6 +182,9 @@ pub fn show(app: &AppHandle) {
     }
 
     let _ = w.show();
+    if w.is_minimized().unwrap_or(false) {
+        let _ = w.unminimize();
+    }
     if interact {
         let _ = w.set_focus();
     }

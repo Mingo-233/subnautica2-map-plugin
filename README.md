@@ -38,7 +38,7 @@ npm run check:win
 
 ## 打包（Windows）
 
-Windows 默认匹配《深海迷航 2》的 `Subnautica2-Win64-Shipping.exe`、`Subnautica2-WinGDK-Shipping.exe` 和 `Subnautica2.exe`。安装并启动悬浮窗后，切回游戏，按 `M` 打开地图即可用鼠标拖动、缩放和点击。再按 `M` 收起地图并回到游戏。想让地图留在屏幕上并继续控制游戏时，按 `F9` 切换到鼠标穿透的查看模式。再次按 `F9` 可恢复地图操作。
+Windows 默认匹配《深海迷航 2》的 `Subnautica2-Win64-Shipping.exe`、`Subnautica2-WinGDK-Shipping.exe` 和 `Subnautica2.exe`。安装后启动程序会直接打开可操作的地图主界面。切回游戏后，按 `M` 可以打开或收起地图。想让地图留在屏幕上并继续控制游戏时，按 `F9` 切换到小地图模式，鼠标操作会直接传给游戏。启用实时定位后，小地图会自动缩放到玩家附近并随玩家移动。再次按 `F9` 可恢复地图操作。
 
 切到其他应用时，游戏上方的地图会自动收起。也可以通过系统托盘菜单里的「隐藏地图」直接收起窗口。
 
@@ -74,7 +74,7 @@ src/                          地图逻辑与样式
 public/map/                   离线地形与点位数据
 src-tauri/inject/             注入页面的 CSS / JS（透明度、操作模式提示）
 src-tauri/src/lib.rs          Builder、插件、setup
-src-tauri/src/overlay.rs      悬浮窗：创建、显示/隐藏、查看/操作模式、透明度、外链拦截
+src-tauri/src/overlay.rs      悬浮窗：创建、显示/隐藏、小地图/操作模式、透明度、外链拦截
 src-tauri/src/tray.rs         托盘菜单
 src-tauri/src/config.rs       配置读写、按键名 → VK
 src-tauri/src/hook_windows.rs Windows 低级键盘钩子 + 前台窗口检测

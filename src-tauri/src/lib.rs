@@ -3,6 +3,7 @@ mod overlay;
 mod player_position;
 mod state;
 mod tray;
+mod ue4ss;
 
 #[cfg(windows)]
 mod hook_windows;
@@ -17,6 +18,7 @@ mod foreground_mac;
 use serde::Serialize;
 use std::sync::atomic::Ordering;
 use tauri::{AppHandle, Manager, RunEvent, State, WindowEvent};
+use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_window_state::StateFlags;
 
 #[derive(Serialize)]
@@ -56,6 +58,12 @@ fn save_settings(
     interact: Option<bool>,
     paused: Option<bool>,
 ) -> Result<config::Config, String> {
+    #[cfg(windows)]
+    if config.player_tracking
+        && !player_position::inspect_bridge(true, &config.game_dir).mod_up_to_date
+    {
+        return Err("请先完成 UE4SS 安装和定位脚本写入，再保存实时定位设置。".into());
+    }
     let saved = overlay::apply_config(&app, config)?;
     if let Some(p) = paused {
         state::PAUSED.store(p, Ordering::Relaxed);
@@ -108,6 +116,29 @@ fn install_position_bridge(
 }
 
 #[tauri::command]
+async fn install_ue4ss_archive(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    game_dir: String,
+) -> Result<Option<player_position::BridgeStatus>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let Some(file) = app.dialog().file()
+            .set_parent(&window)
+            .set_title("选择 UE4SS_v4.0.0.zip")
+            .add_filter("UE4SS ZIP", &["zip"])
+            .blocking_pick_file()
+        else {
+            return Ok(None);
+        };
+        let path = file.into_path().map_err(|e| e.to_string())?;
+        let status = player_position::install_ue4ss_and_bridge(&game_dir, &path)?;
+        Ok(Some(status))
+    })
+    .await
+    .map_err(|e| format!("安装任务失败：{e}"))?
+}
+
+#[tauri::command]
 fn remove_position_bridge(
     app: AppHandle,
     game_dir: Option<String>,
@@ -128,7 +159,7 @@ fn get_player_position(
 }
 
 /// Only position / size are persisted — never visibility or decorations
-/// (the overlay must start hidden and in interact mode).
+/// (startup visibility and interact mode are set by the app).
 pub(crate) fn window_state_flags() -> StateFlags {
     StateFlags::POSITION | StateFlags::SIZE
 }
@@ -145,7 +176,8 @@ pub fn run() {
                 .with_state_flags(window_state_flags())
                 .build(),
         )
-        .plugin(tauri_plugin_opener::init());
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init());
 
     #[cfg(not(windows))]
     {
@@ -161,6 +193,7 @@ pub fn run() {
             get_bridge_status,
             detect_game_dir,
             install_position_bridge,
+            install_ue4ss_archive,
             remove_position_bridge,
             get_player_position
         ])
@@ -189,9 +222,9 @@ pub fn run() {
 
             eprintln!("config: {}", config::config_path(&handle).display());
 
-            // Release builds start hidden (hotkey shows it, see DESIGN.md §5.2).
-            // Dev builds show it right away so `npm run dev` visibly does something.
-            if cfg!(debug_assertions) {
+            // Windows launches always open the interactive map, including installed builds.
+            // Dev builds on other platforms also show it immediately.
+            if cfg!(any(windows, debug_assertions)) {
                 overlay::show(&handle);
             }
             #[cfg(not(windows))]

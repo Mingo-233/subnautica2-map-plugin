@@ -1,7 +1,17 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Allow the local bundled overlay window to invoke app settings commands.",
+  "description": "Allow the local bundled overlay window to invoke app settings commands and open approved external links.",
   "windows": ["overlay"],
-  "permissions": ["core:default"]
+  "permissions": [
+    "core:default",
+    {
+      "identifier": "opener:allow-open-url",
+      "allow": [
+        { "url": "https://wiki.subnautica.com/sn2/Proteus_Map" },
+        { "url": "https://map.subnauticawiki.com/" },
+        { "url": "https://github.com/UE4SS-RE/RE-UE4SS/releases" }
+      ]
+    }
+  ]
 }

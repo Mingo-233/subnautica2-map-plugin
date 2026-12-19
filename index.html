@@ -22,7 +22,7 @@
         <button class="tool-toggle" id="layer-toggle" type="button" aria-expanded="true" aria-controls="layers">
           <span data-icon="layers" aria-hidden="true"></span>点位
         </button>
-        <button class="tool-toggle" id="ruler-toggle" type="button" aria-expanded="true" aria-controls="ruler">
+        <button class="tool-toggle" id="ruler-toggle" type="button" aria-expanded="false" aria-controls="ruler">
           <span data-icon="ruler" aria-hidden="true"></span>测距
         </button>
         <button class="tool-toggle" id="settings-toggle" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="settings-modal" hidden>
@@ -81,7 +81,7 @@
         <div class="chart-compass" aria-label="地图上方为北">
           <span>N</span><span data-icon="navigation" aria-hidden="true"></span>
         </div>
-        <section class="ruler-panel" id="ruler" aria-labelledby="ruler-title">
+        <section class="ruler-panel" id="ruler" aria-labelledby="ruler-title" hidden>
           <div class="ruler-heading section-heading">
             <span class="heading-icon" data-icon="ruler" aria-hidden="true"></span>
             <h2 id="ruler-title">两点测距</h2>
@@ -147,12 +147,13 @@
                 <div class="setting-title-with-help">
                   <span class="setting-title" id="setting-mode-label">交互模式</span>
                   <span class="help-tip">
-                    <button class="help-trigger" type="button" aria-label="什么是鼠标穿透模式" aria-describedby="mode-help-popover">
+                    <button class="help-trigger" type="button" aria-label="什么是小地图模式" aria-describedby="mode-help-popover">
                       <span data-icon="circle-help" aria-hidden="true"></span>
                     </button>
                     <span class="help-popover" id="mode-help-popover" role="tooltip">
-                      <strong>鼠标穿透模式有什么用？</strong>
+                      <strong>小地图模式有什么用？</strong>
                       <span>切换后窗口会自动缩小并移至屏幕右上角，当作游戏常驻小地图使用。</span>
+                      <span>启用实时定位后，小地图会自动放大到玩家附近，并随玩家移动。</span>
                       <span>期间鼠标操作会直接穿透到游戏，不会误点地图；切回操作模式时会自动恢复原窗口位置与大小。</span>
                     </span>
                   </span>
@@ -160,7 +161,7 @@
               </div>
               <div class="mode-switch" role="group" aria-labelledby="setting-mode-label">
                 <button type="button" class="mode-option is-active" data-mode="interact" aria-pressed="true">操作模式</button>
-                <button type="button" class="mode-option" data-mode="view" aria-pressed="false">鼠标穿透</button>
+                <button type="button" class="mode-option" data-mode="view" aria-pressed="false">小地图模式</button>
               </div>
             </div>
 
@@ -178,6 +179,27 @@
               </div>
             </div>
 
+            <div class="setting-group" id="setting-tracking-group">
+              <span class="setting-title">实时玩家位置（UE4SS）</span>
+
+              <label class="switch-row" for="setting-player-tracking">
+                <span>启用实时定位</span>
+                <input class="switch-input" id="setting-player-tracking" type="checkbox">
+              </label>
+
+              <div class="bridge-controls" id="bridge-controls" hidden>
+                <div class="bridge-actions">
+                  <button class="clear-button compact-button" id="bridge-scan" type="button">扫描游戏安装目录</button>
+                  <button class="primary-button compact-button" id="bridge-install-ue4ss" type="button" disabled>自动解压安装 UE4SS</button>
+                  <button class="primary-button compact-button" id="bridge-install" type="button" disabled>写入定位脚本</button>
+                </div>
+                <p class="bridge-feedback" id="bridge-feedback" role="status" hidden>
+                  <span id="bridge-status-text"></span>
+                  <a class="bridge-link" id="bridge-ue4ss-link" href="https://github.com/UE4SS-RE/RE-UE4SS/releases" target="_blank" rel="noopener noreferrer" hidden>下载 UE4SS</a>
+                </p>
+              </div>
+            </div>
+
             <div class="setting-group">
               <span class="setting-title">快捷键</span>
               <div class="setting-grid">
@@ -186,7 +208,7 @@
                   <input class="setting-input key-input" id="setting-toggle-key" type="text" autocomplete="off" spellcheck="false" placeholder="M">
                 </div>
                 <div class="setting-field">
-                  <label for="setting-interact-key">穿透切换</label>
+                  <label for="setting-interact-key">小地图切换</label>
                   <input class="setting-input key-input" id="setting-interact-key" type="text" autocomplete="off" spellcheck="false" placeholder="F9">
                 </div>
               </div>
@@ -206,50 +228,6 @@
             <div class="setting-group">
               <label class="setting-title" for="setting-game-exe">游戏进程</label>
               <textarea class="setting-textarea" id="setting-game-exe" rows="3" spellcheck="false" placeholder="每行一个 .exe 进程名，例如 Subnautica2.exe"></textarea>
-            </div>
-
-            <div class="setting-group" id="setting-tracking-group">
-              <div class="setting-label-row">
-                <div class="setting-title-with-help">
-                  <span class="setting-title">实时玩家位置（UE4SS）</span>
-                  <span class="help-tip">
-                    <button class="help-trigger" type="button" aria-label="实时玩家位置说明" aria-describedby="tracking-help-popover">
-                      <span data-icon="circle-help" aria-hidden="true"></span>
-                    </button>
-                    <span class="help-popover" id="tracking-help-popover" role="tooltip">
-                      <strong>如何启用实时位置？</strong>
-                      <span>1. 先在游戏目录安装 UE4SS（本工具不内置 UE4SS 本体）。</span>
-                      <span>2. 点击「写入联动脚本」，下次启动游戏后地图即可显示当前位置与朝向。</span>
-                    </span>
-                  </span>
-                </div>
-              </div>
-
-              <label class="switch-row" for="setting-player-tracking">
-                <span>启用实时定位</span>
-                <input class="switch-input" id="setting-player-tracking" type="checkbox">
-              </label>
-
-              <div class="setting-field">
-                <label for="setting-game-dir">游戏安装目录（自动扫描 Steam）</label>
-                <div class="input-with-action">
-                  <input class="setting-input" id="setting-game-dir" type="text" autocomplete="off" spellcheck="false" placeholder="留空自动扫描 Steam，或填写游戏目录 / Win64 路径">
-                  <button class="clear-button compact-button" id="bridge-scan" type="button">扫描</button>
-                </div>
-              </div>
-
-              <div class="bridge-status-card" id="bridge-status-card">
-                <p class="bridge-status-text" id="bridge-status-text">点击「扫描」检测游戏目录与 UE4SS 状态。</p>
-                <a class="bridge-link" id="bridge-ue4ss-link" href="https://github.com/UE4SS-RE/RE-UE4SS/releases" target="_blank" rel="noopener noreferrer" hidden>
-                  前往下载 UE4SS <span data-icon="external-link" aria-hidden="true"></span>
-                </a>
-                <p class="bridge-file-hint" id="bridge-file-hint" hidden></p>
-              </div>
-
-              <div class="bridge-actions">
-                <button class="primary-button compact-button" id="bridge-install" type="button">写入联动脚本</button>
-                <button class="clear-button compact-button" id="bridge-remove" type="button" hidden>移除脚本</button>
-              </div>
             </div>
 
             <div class="setting-group" id="setting-mac-apps-group" hidden>

@@ -61,7 +61,7 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
     )?;
 
     let mut tray = TrayIconBuilder::with_id("main")
-        .tooltip(format!("Subnautica Map — {toggle_key} 显示/隐藏，{interact_key} 操作模式"))
+        .tooltip(format!("Subnautica Map — {toggle_key} 显示/隐藏，{interact_key} 切换小地图模式"))
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(on_menu_event)
@@ -105,7 +105,7 @@ pub fn sync(app: &AppHandle) {
     }
     if let Some(tray) = app.tray_by_id("main") {
         let _ = tray.set_tooltip(Some(format!(
-            "Subnautica Map — {toggle_key} 显示/隐藏，{interact_key} 操作模式"
+            "Subnautica Map — {toggle_key} 显示/隐藏，{interact_key} 切换小地图模式"
         )));
     }
 }

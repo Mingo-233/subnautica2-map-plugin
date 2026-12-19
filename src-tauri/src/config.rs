@@ -60,11 +60,11 @@ impl Config {
 
         self.interact_key = self.interact_key.trim().to_string();
         if key_to_vk(&self.interact_key).is_none() {
-            return Err(format!("不支持的穿透模式快捷键：{}", self.interact_key));
+            return Err(format!("不支持的小地图模式快捷键：{}", self.interact_key));
         }
 
         if self.toggle_key.eq_ignore_ascii_case(&self.interact_key) {
-            return Err("显示/隐藏快捷键与穿透模式快捷键不能相同".into());
+            return Err("显示/隐藏快捷键与小地图模式快捷键不能相同".into());
         }
 
         if !self.opacity.is_finite() {

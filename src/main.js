@@ -4,6 +4,7 @@ import { CategoryMarkerCanvas, markerRadius, prepareCategoryMarkers } from './ca
 import { createPointLabels } from './point-labels.js';
 import { initPlayerPosition } from './player-position.js';
 import { initSettings } from './settings.js';
+import { createSmoothZoom } from './smooth-zoom.js';
 import terrain from './terrain.json';
 import './styles.css';
 
@@ -54,9 +55,11 @@ const bounds = L.latLngBounds(terrain.corners.map(([x, y]) => toMap({ x, y })));
 const overviewBounds = L.latLngBounds(bounds.getSouthWest(), bounds.getNorthEast());
 const map = L.map('map', {
   crs: L.CRS.Simple, zoomControl: false, attributionControl: false,
-  minZoom: -3.5, maxZoom: 3.5, zoomSnap: 0.25, zoomDelta: 0.5,
+  minZoom: -3.5, maxZoom: 3.5, zoomSnap: 0, zoomDelta: 0.5,
+  scrollWheelZoom: false, wheelPxPerZoomLevel: 80,
   maxBounds: bounds.pad(0.7), maxBoundsViscosity: 0.85,
 });
+const zoomBy = createSmoothZoom(map);
 
 function overview() {
   map.closePopup();
@@ -120,9 +123,8 @@ function setPanel(id, open) {
   pointLabels.refresh();
 }
 
-function placePanels() {
+function placeLayerPanel() {
   setPanel('layers', !mobile.matches);
-  setPanel('ruler', !mobile.matches);
 }
 
 for (const [id, button] of [['layers', 'layer-toggle'], ['ruler', 'ruler-toggle']]) {
@@ -136,12 +138,12 @@ $('close-ruler').addEventListener('click', () => {
   setPanel('ruler', false);
   $('ruler-toggle').focus();
 });
-mobile.addEventListener('change', placePanels);
-$('zoom-in').addEventListener('click', () => map.zoomIn());
-$('zoom-out').addEventListener('click', () => map.zoomOut());
+mobile.addEventListener('change', placeLayerPanel);
+$('zoom-in').addEventListener('click', () => zoomBy(map.options.zoomDelta));
+$('zoom-out').addEventListener('click', () => zoomBy(-map.options.zoomDelta));
 $('overview').addEventListener('click', overview);
 map.on('zoomend', updateScale);
-placePanels();
+placeLayerPanel();
 overview();
 
 function endpointDetails(id, point, next) {

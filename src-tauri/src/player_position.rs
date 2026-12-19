@@ -127,6 +127,8 @@ pub fn inspect_bridge(enabled: bool, configured_dir: &str) -> BridgeStatus {
             let script = mod_script_path(&l.mods_dir);
             let installed = script.is_file();
             let up_to_date = installed
+                && l.mods_dir.join(BRIDGE_MOD_NAME).join("enabled.txt").is_file()
+                && bridge_enabled_in_mods_txt(&l.mods_dir)
                 && fs::read_to_string(&script)
                     .map(|content| content == BRIDGE_LUA)
                     .unwrap_or(false);
@@ -168,6 +170,17 @@ pub fn install_bridge(enabled: bool, configured_dir: &str) -> Result<BridgeStatu
         .map_err(|e| format!("写入联动脚本失败：{e}"))?;
 
     Ok(inspect_bridge(enabled, &effective_dir.to_string_lossy()))
+}
+
+/// Install the selected UE4SS archive and enable the position bridge in the same directory.
+pub fn install_ue4ss_and_bridge(configured_dir: &str, archive: &Path) -> Result<BridgeStatus, String> {
+    let effective_dir = resolve_effective_dir(configured_dir)?;
+    let binaries_dir = resolve_binaries_dir(&effective_dir)
+        .ok_or_else(|| "未找到游戏的 Binaries\\Win64 或 WinGDK 目录，请重新扫描。".to_string())?;
+    crate::ue4ss::install_archive(archive, &binaries_dir)
+        .map_err(|e| format!("UE4SS 安装失败（{}）：{e}", binaries_dir.display()))?;
+    install_bridge(true, &effective_dir.to_string_lossy())
+        .map_err(|e| format!("UE4SS 已安装，但定位脚本写入失败：{e}"))
 }
 
 /// Remove `SubnauticaMapBridge` from the game's UE4SS `Mods` directory.
@@ -269,6 +282,20 @@ fn mod_script_path(mods_dir: &Path) -> PathBuf {
         .join(BRIDGE_MOD_NAME)
         .join("scripts")
         .join("main.lua")
+}
+
+fn bridge_enabled_in_mods_txt(mods_dir: &Path) -> bool {
+    let mods_txt = mods_dir.join("mods.txt");
+    if !mods_txt.is_file() {
+        return true;
+    }
+    fs::read_to_string(mods_txt).is_ok_and(|content| {
+        content.lines().any(|line| {
+            line.split_once(':').is_some_and(|(name, value)| {
+                name.trim().eq_ignore_ascii_case(BRIDGE_MOD_NAME) && value.trim() == "1"
+            })
+        })
+    })
 }
 
 fn write_bridge_files(mods_dir: &Path) -> std::io::Result<()> {
@@ -373,17 +400,18 @@ fn is_binaries_leaf(dir: &Path) -> bool {
 fn detect_ue4ss_layout(binaries_dir: &Path) -> Option<Ue4ssLayout> {
     // Modern UE4SS layout: `<Win64>/ue4ss/Mods`
     let ue4ss_dir = binaries_dir.join("ue4ss");
-    if ue4ss_dir.is_dir() {
+    if binaries_dir.join("dwmapi.dll").is_file()
+        && ue4ss_dir.join("UE4SS.dll").is_file()
+        && ue4ss_dir.join("UE4SS-settings.ini").is_file()
+    {
         return Some(Ue4ssLayout {
             mods_dir: ue4ss_dir.join("Mods"),
         });
     }
-    // Legacy UE4SS layout: `<Win64>/Mods` alongside `UE4SS.dll` or `dwmapi.dll`
+    // Legacy UE4SS layout: `<Win64>/Mods` alongside the UE4SS DLL.
     let legacy_mods = binaries_dir.join("Mods");
     if legacy_mods.is_dir()
-        && (binaries_dir.join("UE4SS.dll").is_file()
-            || binaries_dir.join("dwmapi.dll").is_file()
-            || legacy_mods.join("mods.txt").is_file())
+        && binaries_dir.join("UE4SS.dll").is_file()
     {
         return Some(Ue4ssLayout {
             mods_dir: legacy_mods,
@@ -697,6 +725,9 @@ mod tests {
         let root = unique_temp_dir("bridge");
         let ue4ss = root.join("Subnautica2").join("Binaries").join("Win64").join("ue4ss");
         fs::create_dir_all(&ue4ss).unwrap();
+        fs::write(ue4ss.join("UE4SS.dll"), "test").unwrap();
+        fs::write(ue4ss.join("UE4SS-settings.ini"), "GuiConsoleEnabled = 0").unwrap();
+        fs::write(ue4ss.parent().unwrap().join("dwmapi.dll"), "test").unwrap();
 
         let root_str = root.to_string_lossy().into_owned();
         let before = inspect_bridge(true, &root_str);
@@ -713,5 +744,58 @@ mod tests {
         assert!(!removed.mod_installed);
 
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn incomplete_ue4ss_blocks_position_bridge_installation() {
+        let root = tempfile::tempdir().unwrap();
+        let binaries = root.path().join("Subnautica2/Binaries/Win64");
+        let ue4ss = binaries.join("ue4ss");
+        fs::create_dir_all(&ue4ss).unwrap();
+        let game_dir = root.path().to_string_lossy();
+
+        assert!(!inspect_bridge(true, &game_dir).ue4ss_installed);
+        assert!(install_bridge(true, &game_dir).is_err());
+
+        fs::write(ue4ss.join("UE4SS.dll"), "test").unwrap();
+        fs::write(ue4ss.join("UE4SS-settings.ini"), "GuiConsoleEnabled = 0").unwrap();
+        assert!(!inspect_bridge(true, &game_dir).ue4ss_installed);
+        assert!(install_bridge(true, &game_dir).is_err());
+        assert!(!ue4ss.join("Mods").exists());
+
+        fs::write(binaries.join("dwmapi.dll"), "test").unwrap();
+        assert!(inspect_bridge(true, &game_dir).ue4ss_installed);
+        assert!(install_bridge(true, &game_dir).unwrap().mod_up_to_date);
+    }
+
+    #[test]
+    fn install_ue4ss_package_and_bridge() {
+        let archive = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../tools/ue4ss/UE4SS_v4.0.0.zip");
+        for platform in ["Win64", "WinGDK"] {
+            let root = tempfile::tempdir().unwrap();
+            let binaries = root.path().join("Subnautica2/Binaries").join(platform);
+            fs::create_dir_all(&binaries).unwrap();
+            let game_dir = root.path().to_string_lossy();
+            let status = install_ue4ss_and_bridge(&game_dir, &archive).unwrap();
+            assert!(status.ue4ss_installed && status.mod_up_to_date);
+            assert!(binaries.join("dwmapi.dll").is_file());
+            assert!(binaries.join("ue4ss/UE4SS.dll").is_file());
+
+            // Reinstall an existing copy with a previously enabled GUI and custom mods.
+            let ini = binaries.join("ue4ss/UE4SS-settings.ini");
+            let content = fs::read_to_string(&ini).unwrap();
+            assert!(content.contains("GuiConsoleEnabled = 0"));
+            fs::write(&ini, content.replace("GuiConsoleEnabled = 0", "GuiConsoleEnabled = 1") + "; custom setting\r\n").unwrap();
+            let mods = binaries.join("ue4ss/Mods/mods.txt");
+            fs::write(&mods, "CustomMod : 1\n").unwrap();
+            let status = install_ue4ss_and_bridge(&game_dir, &archive).unwrap();
+            assert!(status.mod_up_to_date);
+            let content = fs::read_to_string(&ini).unwrap();
+            assert!(content.contains("GuiConsoleEnabled = 0\r\n"));
+            assert!(content.contains("; custom setting\r\n"));
+            assert!(!content.contains("GuiConsoleEnabled = 1"));
+            assert!(fs::read_to_string(&mods).unwrap().contains("CustomMod : 1"));
+        }
     }
 }

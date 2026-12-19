@@ -35,23 +35,28 @@ export function initSettings() {
   const swallowKeyInput = $('setting-swallow-key');
   const gameExeInput = $('setting-game-exe');
   const playerTrackingInput = $('setting-player-tracking');
-  const gameDirInput = $('setting-game-dir');
+  const bridgeControls = $('bridge-controls');
+  const bridgeFeedback = $('bridge-feedback');
   const bridgeScanBtn = $('bridge-scan');
   const bridgeStatusText = $('bridge-status-text');
   const bridgeUe4ssLink = $('bridge-ue4ss-link');
-  const bridgeFileHint = $('bridge-file-hint');
   const bridgeInstallBtn = $('bridge-install');
-  const bridgeRemoveBtn = $('bridge-remove');
+  const bridgeInstallUe4ssBtn = $('bridge-install-ue4ss');
   const macAppsGroup = $('setting-mac-apps-group');
   const macAppsInput = $('setting-mac-apps');
   const statusEl = $('settings-status');
+  const resetBtn = $('settings-reset');
   const saveBtn = $('settings-save');
 
   let savedOpacity = 1;
   let defaultConfig = null;
   let dirtyOpacity = false;
   let selectedInteract = true;
-  let isDevEnv = false;
+  let gameDir = '';
+  let bridgeStatus = null;
+  let platform = '';
+  let busy = false;
+  let settingsSession = 0;
 
   function updateModeUI(interact) {
     selectedInteract = Boolean(interact);
@@ -93,60 +98,102 @@ export function initSettings() {
     }
   }
 
-  function renderBridgeStatus(status) {
-    if (!status) return;
-    if (!gameDirInput.value.trim() && status.detectedGameDir) {
-      gameDirInput.value = status.detectedGameDir;
-    }
-
-    bridgeUe4ssLink.href = status.ue4ssUrl || 'https://github.com/UE4SS-RE/RE-UE4SS/releases';
-    bridgeFileHint.hidden = !isDevEnv || !status.positionFile;
-    if (isDevEnv && status.positionFile) {
-      bridgeFileHint.textContent = `坐标文件：${status.positionFile}`;
-    }
-
-    if (!status.binariesDir) {
-      bridgeStatusText.textContent = '未找到游戏 Binaries\\Win64 目录，请确认已安装游戏或手动填写路径。';
-      bridgeUe4ssLink.hidden = true;
-      bridgeInstallBtn.textContent = '写入联动脚本';
-      bridgeInstallBtn.disabled = false;
-      bridgeRemoveBtn.hidden = true;
-      return;
-    }
-
-    if (!status.ue4ssInstalled) {
-      bridgeStatusText.textContent = `已找到游戏目录，但未检测到 UE4SS。请先将 UE4SS 解压到 ${status.binariesDir} 后再写入脚本。`;
-      bridgeUe4ssLink.hidden = false;
-      bridgeInstallBtn.textContent = '写入联动脚本';
-      bridgeInstallBtn.disabled = true;
-      bridgeRemoveBtn.hidden = true;
-      return;
-    }
-
-    bridgeUe4ssLink.hidden = true;
-    bridgeInstallBtn.disabled = false;
-    if (!status.modInstalled) {
-      bridgeStatusText.textContent = '已检测到 UE4SS，尚未写入联动脚本。点击下方按钮写入，启动游戏后生效。';
-      bridgeInstallBtn.textContent = '写入联动脚本';
-      bridgeRemoveBtn.hidden = true;
-    } else if (!status.modUpToDate) {
-      bridgeStatusText.textContent = '已检测到旧版联动脚本，建议点击更新（重启游戏后生效）。';
-      bridgeInstallBtn.textContent = '更新联动脚本';
-      bridgeRemoveBtn.hidden = false;
-    } else {
-      bridgeStatusText.textContent = 'UE4SS 与联动脚本已就绪（若游戏正在运行，重启游戏后生效）。';
-      bridgeInstallBtn.textContent = '重新写入脚本';
-      bridgeRemoveBtn.hidden = false;
-    }
+  function setBridgeFeedback(message = '', isError = false, needsUe4ss = false) {
+    bridgeStatusText.textContent = message;
+    bridgeFeedback.classList.toggle('is-error', isError);
+    bridgeFeedback.hidden = !message;
+    bridgeUe4ssLink.hidden = !needsUe4ss;
   }
 
-  async function refreshBridgeStatus(customDir) {
+  function trackingReadyToSave() {
+    return platform !== 'windows' || !playerTrackingInput.checked || Boolean(bridgeStatus?.modUpToDate);
+  }
+
+  function updateBridgeActions() {
+    const tracking = playerTrackingInput.checked;
+    bridgeScanBtn.disabled = busy || !tracking;
+    bridgeInstallUe4ssBtn.disabled = busy || !tracking || !bridgeStatus?.binariesDir;
+    bridgeInstallBtn.disabled = busy || !tracking || !bridgeStatus?.binariesDir || !bridgeStatus.ue4ssInstalled;
+    saveBtn.disabled = busy || !trackingReadyToSave();
+  }
+
+  function setBusy(value) {
+    busy = value;
+    playerTrackingInput.disabled = value;
+    resetBtn.disabled = value;
+    updateBridgeActions();
+  }
+
+  function updateTrackingUI() {
+    bridgeControls.hidden = !playerTrackingInput.checked;
+    bridgeStatus = null;
+    setBridgeFeedback();
+    updateBridgeActions();
+  }
+
+  async function scanBridgeStatus() {
+    // The status command also scans Steam and the last observed game executable.
+    let status = await invoke('get_bridge_status', { gameDir });
+    if (!status.binariesDir && status.detectedGameDir && status.detectedGameDir !== gameDir) {
+      status = await invoke('get_bridge_status', { gameDir: status.detectedGameDir });
+    }
+    return status;
+  }
+
+  async function prepareBridge(action) {
+    if (busy || !playerTrackingInput.checked) return;
+    const session = settingsSession;
+    setBusy(true);
+    bridgeStatus = null;
+    setBridgeFeedback('正在扫描游戏安装目录…');
     try {
-      const dir = customDir !== undefined ? customDir : gameDirInput.value.trim();
-      const status = await invoke('get_bridge_status', { gameDir: dir });
-      renderBridgeStatus(status);
+      const status = await scanBridgeStatus();
+      if (session !== settingsSession) return;
+      bridgeStatus = status;
+      if (!status.binariesDir) {
+        setBridgeFeedback('未找到游戏，请启动游戏后重新扫描。', true);
+        return;
+      }
+
+      gameDir = status.gameDir || status.detectedGameDir || gameDir;
+      if (action === 'install-ue4ss') {
+        setBridgeFeedback('请选择 UE4SS_v4.0.0.zip，选择后将自动解压安装…');
+        const installed = await invoke('install_ue4ss_archive', { gameDir });
+        if (session !== settingsSession) return;
+        if (!installed) {
+          setBridgeFeedback('已取消 UE4SS 安装。', false, !status.ue4ssInstalled);
+          return;
+        }
+        gameDir = installed.gameDir || gameDir;
+        bridgeStatus = installed;
+        setBridgeFeedback('UE4SS 安装完成，已关闭 GUI 调试窗口并写入定位脚本。请保存设置，若游戏已运行请重启。');
+        return;
+      }
+      if (!status.ue4ssInstalled) {
+        setBridgeFeedback('已找到游戏。请先「自动解压安装 UE4SS」，安装成功后会自动写入定位脚本。', false, true);
+        return;
+      }
+
+      if (action === 'scan') {
+        setBridgeFeedback(status.modUpToDate
+          ? 'UE4SS 和定位脚本均已就绪，可以保存设置。'
+          : 'UE4SS 已安装，请点击「写入定位脚本」后保存设置。');
+        return;
+      }
+
+      setBridgeFeedback('正在写入定位脚本…');
+      const installed = await invoke('install_position_bridge', { gameDir });
+      if (session !== settingsSession) return;
+      gameDir = installed.gameDir || gameDir;
+      bridgeStatus = installed;
+      setBridgeFeedback('定位脚本已写入，可以保存设置，若游戏已运行请重启。');
     } catch (error) {
-      bridgeStatusText.textContent = `检测状态失败：${error}`;
+      if (session !== settingsSession) return;
+      // The archive may have installed successfully before the script write failed.
+      bridgeStatus = await scanBridgeStatus().catch(() => null);
+      if (session === settingsSession) setBridgeFeedback(String(error), true, Boolean(bridgeStatus?.binariesDir && !bridgeStatus.ue4ssInstalled));
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -157,21 +204,23 @@ export function initSettings() {
     swallowKeyInput.checked = Boolean(cfg.swallowToggleKey);
     gameExeInput.value = (cfg.gameExe ?? []).join('\n');
     playerTrackingInput.checked = Boolean(cfg.playerTracking);
-    gameDirInput.value = cfg.gameDir ?? '';
+    gameDir = cfg.gameDir ?? '';
+    updateTrackingUI();
     macAppsInput.value = (cfg.macGameApps ?? []).join('\n');
   }
 
   async function openSettings() {
+    if (!modal.hidden || busy) return;
     setStatus('');
     await invoke('set_settings_open', { open: true }).catch(() => {});
     try {
       const payload = await invoke('get_settings');
+      platform = payload.platform;
       savedOpacity = payload.config.opacity ?? 1;
       defaultConfig = payload.defaults;
       dirtyOpacity = false;
-      isDevEnv = Boolean(payload.isDev);
 
-      const showDevMacApps = isDevEnv && payload.platform === 'macos';
+      const showDevMacApps = payload.isDev && payload.platform === 'macos';
       macAppsGroup.hidden = !showDevMacApps;
 
       fillForm(payload.config, false);
@@ -179,7 +228,7 @@ export function initSettings() {
       pausedInput.checked = Boolean(payload.paused);
       modal.hidden = false;
       toggleBtn.setAttribute('aria-expanded', 'true');
-      refreshBridgeStatus();
+      if (playerTrackingInput.checked) prepareBridge('scan');
     } catch (error) {
       setStatus(`读取设置失败：${error}`, true);
       modal.hidden = false;
@@ -187,7 +236,8 @@ export function initSettings() {
   }
 
   function closeSettings(restoreOpacity = true) {
-    if (modal.hidden) return;
+    if (modal.hidden || (restoreOpacity && busy)) return;
+    settingsSession++;
     if (restoreOpacity && dirtyOpacity) {
       invoke('preview_opacity', { opacity: savedOpacity }).catch(() => {});
     }
@@ -246,72 +296,36 @@ export function initSettings() {
     });
   }
 
-  bridgeScanBtn.addEventListener('click', async () => {
-    setStatus('');
-    bridgeScanBtn.disabled = true;
+  playerTrackingInput.addEventListener('change', () => {
+    updateTrackingUI();
+    if (playerTrackingInput.checked) prepareBridge('install-script');
+  });
+
+  bridgeScanBtn.addEventListener('click', () => prepareBridge('scan'));
+  bridgeInstallBtn.addEventListener('click', () => prepareBridge('install-script'));
+  bridgeInstallUe4ssBtn.addEventListener('click', () => prepareBridge('install-ue4ss'));
+  bridgeUe4ssLink.addEventListener('click', async (event) => {
+    event.preventDefault();
     try {
-      const detected = await invoke('detect_game_dir');
-      if (detected) {
-        gameDirInput.value = detected;
-        setStatus('已自动检测到游戏目录。');
-      } else {
-        setStatus('未从 Steam 注册表检测到《深海迷航 2》，请手动填写路径。', true);
-      }
-      await refreshBridgeStatus();
+      await invoke('plugin:opener|open_url', { url: bridgeUe4ssLink.href });
     } catch (error) {
-      setStatus(String(error), true);
-    } finally {
-      bridgeScanBtn.disabled = false;
+      setStatus(`打开 UE4SS 下载页面失败：${error}`, true);
     }
   });
 
-  gameDirInput.addEventListener('change', () => {
-    refreshBridgeStatus();
-  });
-
-  bridgeInstallBtn.addEventListener('click', async () => {
-    setStatus('');
-    bridgeInstallBtn.disabled = true;
-    try {
-      const status = await invoke('install_position_bridge', { gameDir: gameDirInput.value.trim() });
-      renderBridgeStatus(status);
-      playerTrackingInput.checked = true;
-      setStatus('联动脚本已写入。点击「保存」启用定位；若游戏已在运行，重启游戏后生效。');
-    } catch (error) {
-      setStatus(String(error), true);
-      await refreshBridgeStatus();
-    } finally {
-      bridgeInstallBtn.disabled = false;
-    }
-  });
-
-  bridgeRemoveBtn.addEventListener('click', async () => {
-    setStatus('');
-    bridgeRemoveBtn.disabled = true;
-    try {
-      const status = await invoke('remove_position_bridge', { gameDir: gameDirInput.value.trim() });
-      renderBridgeStatus(status);
-      setStatus('已从游戏目录移除联动脚本。');
-    } catch (error) {
-      setStatus(String(error), true);
-    } finally {
-      bridgeRemoveBtn.disabled = false;
-    }
-  });
-
-  $('settings-reset').addEventListener('click', () => {
+  resetBtn.addEventListener('click', () => {
     if (!defaultConfig) return;
     fillForm(defaultConfig, true);
     updateModeUI(true);
     pausedInput.checked = false;
-    refreshBridgeStatus('');
     setStatus('已填入默认设置，点击「保存」生效');
   });
 
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
+    if (busy || !trackingReadyToSave()) return;
     setStatus('');
-    saveBtn.disabled = true;
+    setBusy(true);
 
     const nextConfig = {
       toggleKey: toggleKeyInput.value.trim(),
@@ -321,7 +335,7 @@ export function initSettings() {
       gameExe: linesToList(gameExeInput.value),
       macGameApps: linesToList(macAppsInput.value),
       playerTracking: playerTrackingInput.checked,
-      gameDir: gameDirInput.value.trim(),
+      gameDir,
     };
 
     try {
@@ -339,7 +353,7 @@ export function initSettings() {
     } catch (error) {
       setStatus(String(error), true);
     } finally {
-      saveBtn.disabled = false;
+      setBusy(false);
     }
   });
 

@@ -41,6 +41,7 @@
       state.mode = next;
       apply();
       if (changed) {
+        window.dispatchEvent(new CustomEvent('sn:mode-changed', { detail: { mode: next } }));
         requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
       }
     },
