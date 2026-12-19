@@ -2,6 +2,7 @@ import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { CategoryMarkerCanvas, markerRadius, prepareCategoryMarkers } from './category-markers.js';
 import { createPointLabels } from './point-labels.js';
+import { emptyProgress, loadMapProgress, saveMapProgress } from './map-progress.js';
 import { initPlayerPosition } from './player-position.js';
 import { initSettings } from './settings.js';
 import { createSmoothZoom } from './smooth-zoom.js';
@@ -12,6 +13,7 @@ const icons = import.meta.glob([
   '/node_modules/lucide/icons/{waves,layers,ruler,map-pin,search,external-link,navigation,x,crosshair,locate,plus,minus,chevron-right,chevron-down,eye,eye-off,settings,rotate-ccw,circle-help}.svg',
   '/node_modules/lucide/icons/{building-2,landmark,life-buoy,flag,ship,radio,bed-single,database,cpu,box,circuit-board,backpack,puzzle,package,gem,diamond,hexagon,flask-conical,sparkles,recycle,fish,sprout}.svg',
   '/node_modules/lucide/icons/{anvil,battery-charging,cable,coins,flame,grip,layers-3,weight}.svg',
+  '/node_modules/lucide/icons/{map-pin-plus,check,trash-2}.svg',
 ], {
   query: '?raw', import: 'default', eager: true,
 });
@@ -47,7 +49,7 @@ const resourceColor = {
   Lead: '#98a4cd', Lithium: '#e8aadb', Quartz: '#c5c9f1', Salt: '#b9d9e5',
   Silver: '#c6d1db', Sulfur: '#ecc566', Titanium: '#a0bfcb', Troilite: '#d98c73',
 };
-const expandedGroups = new Set(['Locations', 'Communications', 'Resources']);
+const expandedGroups = new Set(['Custom', 'Locations', 'Communications', 'Resources']);
 const pageSize = 40;
 const toMap = ({ x, y }) => L.latLng(-y, x);
 const toWorld = ({ lat, lng }) => ({ x: lng, y: -lat, z: null });
@@ -94,7 +96,11 @@ const depthText = (z) => {
   return z > 0 ? `海拔 ${Math.round(z)} m` : `深度 ${Math.round(Math.abs(z))} m`;
 };
 const formatDistance = (meters) => distanceNumber.format(meters);
-const categories = new Map();
+const customCategory = {
+  id: 'Custom::Marker', groupEn: 'Custom', groupZh: '自定义', nameZh: '我的标记',
+  nameEn: 'Custom Marker', icon: 'flag', color: '#f0a0ef', count: 0, visible: true,
+};
+const categories = new Map([[customCategory.id, customCategory]]);
 let points = [];
 let visiblePoints = [];
 let visibleCount = pageSize;
@@ -102,6 +108,59 @@ let selectedPoint = null;
 let endpoints = [];
 let selecting = false;
 let previewLine = null;
+let addingMarker = false;
+let pendingMarker = null;
+let visitedKeys = new Set();
+let excludeVisited = false;
+let progressReady = false;
+let progressSaving = false;
+
+function customPoint({ id, name, x, y, z }) {
+  return {
+    id, name, x, y, z, key: `custom:${id}`, custom: true, category: customCategory,
+    searchText: `${name} ${customCategory.nameZh} ${customCategory.nameEn}`.toLocaleLowerCase(),
+  };
+}
+
+function updateProgressControls() {
+  const disabled = !progressReady || progressSaving;
+  for (const id of ['marker-add', 'marker-add-map', 'marker-save', 'exclude-visited']) {
+    $(id).disabled = disabled;
+  }
+  for (const button of document.querySelectorAll('.visit-marker, .delete-marker')) {
+    button.disabled = disabled;
+  }
+}
+
+function progressStatus(message) {
+  $('progress-status').textContent = message;
+  $('progress-status').hidden = !message;
+}
+
+async function persistProgress(nextPoints, nextVisited, nextExclude = excludeVisited) {
+  if (!progressReady || progressSaving) return false;
+  progressSaving = true;
+  updateProgressControls();
+  const customMarkers = nextPoints.filter((point) => point.custom).map(({ id, name, x, y, z }) => ({ id, name, x, y, z }));
+  try {
+    await saveMapProgress({ customMarkers, visitedKeys: [...nextVisited], excludeVisited: nextExclude });
+    points = nextPoints;
+    visitedKeys = nextVisited;
+    excludeVisited = nextExclude;
+    customCategory.count = customMarkers.length;
+    $('custom-marker-count').textContent = customMarkers.length.toLocaleString('zh-CN');
+    progressStatus('');
+    return true;
+  } catch (error) {
+    console.error('保存地图记录失败', error);
+    progressStatus('保存地图记录失败，请重试。');
+    return false;
+  } finally {
+    progressSaving = false;
+    $('exclude-visited').checked = excludeVisited;
+    updateProgressControls();
+  }
+}
 
 function updateScale() {
   const pixelsPerMeter = map.options.crs.scale(map.getZoom());
@@ -202,6 +261,7 @@ function renderMeasurement() {
 }
 
 function setSelecting(next) {
+  if (next && addingMarker) setAddingMarker(false);
   selecting = next;
   if (selecting) {
     map.closePopup();
@@ -226,13 +286,19 @@ $('clear').addEventListener('click', () => {
   renderMeasurement();
 });
 document.addEventListener('keydown', (event) => {
-  if (event.key === 'Escape' && selecting) setSelecting(false);
+  if (event.key !== 'Escape') return;
+  if (selecting) setSelecting(false);
+  if (addingMarker) setAddingMarker(false);
+  if (pendingMarker) closeMarkerForm();
 });
 map.on('click', (event) => {
-  if (selecting) choosePoint(toWorld(event.latlng));
+  if (addingMarker) openMarkerForm(toWorld(event.latlng));
+  else if (selecting) choosePoint(toWorld(event.latlng));
 });
 map.on('keypress', (event) => {
-  if (selecting && event.originalEvent.key === 'Enter') choosePoint(toWorld(map.getCenter()));
+  if (event.originalEvent.key !== 'Enter') return;
+  if (addingMarker) openMarkerForm(toWorld(map.getCenter()));
+  else if (selecting) choosePoint(toWorld(map.getCenter()));
 });
 map.on('mousemove', ({ latlng }) => {
   $('cursor-coordinates').textContent = coordinateText(toWorld(latlng));
@@ -263,6 +329,10 @@ function setSidebarView(view) {
 }
 
 function showPoint(point, locate = false) {
+  if (addingMarker) {
+    openMarkerForm(point);
+    return;
+  }
   selectedPoint = point;
   pointLabels.highlight(point);
   for (const row of $('points-list').querySelectorAll('button')) {
@@ -277,17 +347,173 @@ function showPoint(point, locate = false) {
   }
 
   const popup = dom('div', '', 'poi-popup');
-  popup.append(dom('strong', point.name), dom('div', `${coordinateText(point)}   ·   ${depthText(point.z)}`));
-  const usePoint = dom('button', '从此处开始测距');
+  const popupLayer = L.popup({ offset: [0, -7], autoPanPadding: [16, 18] }).setLatLng(toMap(point)).setContent(popup);
+  const coordinates = dom('div', '', 'poi-popup-coordinates');
+  coordinates.append(
+    dom('span', `X ${Math.round(point.x)}  Y ${Math.round(point.y)}`),
+    dom('span', `· ${depthText(point.z)}`),
+  );
+  popup.append(dom('strong', point.name), coordinates);
+  const actions = dom('div', '', 'poi-popup-actions');
+  actions.setAttribute('role', 'group');
+  actions.setAttribute('aria-label', '点位操作');
+  const visit = dom('button', '', 'visit-marker');
+  visit.type = 'button';
+  visit.setAttribute('aria-pressed', String(point.visited));
+  visit.title = point.visited ? '取消已去过' : '标记为已去过';
+  visit.setAttribute('aria-label', visit.title);
+  visit.disabled = !progressReady || progressSaving;
+  visit.append(decorativeIcon('check'), dom('span', point.visited ? '已去过' : '去过'));
+  const actionError = dom('div', '保存失败，请重试。', 'marker-action-error');
+  actionError.hidden = true;
+  visit.addEventListener('click', async () => {
+    if (!popupLayer.isOpen() || progressSaving) return;
+    const nextVisited = new Set(visitedKeys);
+    if (nextVisited.has(point.key)) nextVisited.delete(point.key);
+    else nextVisited.add(point.key);
+    if (!await persistProgress(points, nextVisited)) {
+      actionError.hidden = false;
+      return;
+    }
+    const wasOpen = popupLayer.isOpen();
+    applyFilters();
+    if (wasOpen && visiblePoints.includes(point)) showPoint(point);
+  });
+  actions.append(visit);
+  const usePoint = dom('button', '', 'measure-marker');
   usePoint.type = 'button';
+  usePoint.title = '从此处开始测距';
+  usePoint.setAttribute('aria-label', usePoint.title);
+  usePoint.append(decorativeIcon('ruler'), dom('span', '测距'));
   usePoint.addEventListener('click', () => {
     endpoints = [point];
     setPanel('ruler', true);
     setSelecting(true);
   });
-  popup.append(usePoint);
-  L.popup({ offset: [0, -7], autoPanPadding: [16, 18] }).setLatLng(toMap(point)).setContent(popup).openOn(map);
+  actions.append(usePoint);
+  if (point.custom) {
+    const remove = dom('button', '', 'delete-marker');
+    remove.type = 'button';
+    remove.title = '删除标记';
+    remove.setAttribute('aria-label', remove.title);
+    remove.append(decorativeIcon('trash-2'));
+    remove.disabled = !progressReady || progressSaving;
+    remove.addEventListener('click', async () => {
+      if (!popupLayer.isOpen() || progressSaving) return;
+      const nextVisited = new Set(visitedKeys);
+      nextVisited.delete(point.key);
+      if (!await persistProgress(points.filter((item) => item !== point), nextVisited)) {
+        actionError.hidden = false;
+        return;
+      }
+      applyFilters();
+    });
+    actions.append(remove);
+  }
+  popup.append(actions, actionError);
+  popupLayer.openOn(map);
 }
+
+function setAddingMarker(next) {
+  if (next) {
+    if (selecting) setSelecting(false);
+    map.closePopup();
+    if (mobile.matches && !$('layers').hidden) setPanel('layers', false);
+    setPanel('ruler', false);
+  }
+  addingMarker = next;
+  $('map').classList.toggle('is-adding-marker', next);
+  $('marker-hint').hidden = !next;
+  for (const id of ['marker-add', 'marker-add-map']) $(id).setAttribute('aria-pressed', String(next));
+  if (next || selecting) map.doubleClickZoom.disable();
+  else map.doubleClickZoom.enable();
+}
+
+function openMarkerForm({ x, y, z }) {
+  setAddingMarker(false);
+  pendingMarker = { x, y, z };
+  $('marker-coordinates').textContent = `${coordinateText(pendingMarker)} · ${depthText(z)}`;
+  $('marker-name').value = '';
+  $('marker-status').hidden = true;
+  $('marker-modal').hidden = false;
+  // Prevent the global game hotkeys from intercepting marker names while typing.
+  window.__TAURI__?.core.invoke('set_settings_open', { open: true }).catch(() => {});
+  $('marker-name').focus();
+}
+
+function closeMarkerForm() {
+  if (!pendingMarker) return;
+  pendingMarker = null;
+  $('marker-modal').hidden = true;
+  window.__TAURI__?.core.invoke('set_settings_open', { open: false }).catch(() => {});
+}
+
+for (const id of ['marker-add', 'marker-add-map']) {
+  $(id).addEventListener('click', () => setAddingMarker(!addingMarker));
+}
+$('marker-stop').addEventListener('click', () => setAddingMarker(false));
+$('marker-close').addEventListener('click', closeMarkerForm);
+$('marker-cancel').addEventListener('click', closeMarkerForm);
+$('marker-modal').addEventListener('click', (event) => {
+  if (event.target === $('marker-modal')) closeMarkerForm();
+});
+$('marker-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  if (!pendingMarker || progressSaving) return;
+  const name = $('marker-name').value.trim();
+  if (!name) {
+    $('marker-status').textContent = '请输入标记名称。';
+    $('marker-status').hidden = false;
+    return;
+  }
+  const id = points.reduce((lowest, point) => Math.min(lowest, point.id), 0) - 1;
+  const markerPosition = pendingMarker;
+  const point = customPoint({ id, name, ...markerPosition });
+  if (!await persistProgress([point, ...points], visitedKeys)) {
+    $('marker-status').textContent = '保存标记失败，请重试。';
+    $('marker-status').hidden = false;
+    return;
+  }
+  const stillEditing = pendingMarker === markerPosition;
+  if (stillEditing) closeMarkerForm();
+  $('custom-marker-filter').checked = true;
+  $('poi-search').value = '';
+  applyFilters();
+  if (stillEditing) showPoint(point);
+});
+
+let viewBeforeModeChange = null;
+window.addEventListener('sn:mode-transition-start', () => {
+  map.stop();
+  viewBeforeModeChange = { center: map.getCenter(), zoom: map.getZoom() };
+});
+
+window.addEventListener('sn:mode-changed', (event) => {
+  if (event.detail?.mode === 'view') {
+    setAddingMarker(false);
+    closeMarkerForm();
+    if (selecting) setSelecting(false);
+    map.closePopup();
+    pointLabels.hideHover();
+  }
+  map.stop();
+  map.invalidateSize({ animate: false });
+});
+window.addEventListener('sn:layout-settled', () => {
+  map.invalidateSize({ animate: false });
+  if (viewBeforeModeChange) {
+    // The responsive sidebar can invalidate the map without preserving its center.
+    // Restore the view using the final container dimensions, before player tracking runs.
+    const { center, zoom } = viewBeforeModeChange;
+    viewBeforeModeChange = null;
+    map.setView(center, zoom, { animate: false, reset: true });
+  }
+  if (!bounds.overlaps(map.getBounds())) {
+    map.fitBounds(bounds, { padding: [24, 36], animate: false });
+  }
+  pointLabels.refresh();
+});
+window.addEventListener('sn:settings-opening', closeMarkerForm);
 
 function renderPoints() {
   $('points-count').textContent = `${visiblePoints.length.toLocaleString('zh-CN')} 个`;
@@ -298,6 +524,7 @@ function renderPoints() {
     const item = dom('li');
     const row = dom('button', '', 'poi-row');
     row.classList.toggle('is-selected', point === selectedPoint);
+    row.classList.toggle('is-visited', point.visited);
     row.type = 'button';
     row.dataset.point = point.id;
     row.addEventListener('click', () => showPoint(point, true));
@@ -305,6 +532,7 @@ function renderPoints() {
     categoryIcon.style.setProperty('--category-color', point.category.color);
     const label = dom('span', '', 'poi-label');
     label.append(dom('strong', point.name), dom('small', `${coordinateText(point)} · ${depthText(point.z)}`));
+    if (point.visited) label.append(dom('span', '✓ 已去过', 'poi-visited-label'));
     row.append(categoryIcon, label, decorativeIcon('chevron-right', 'poi-arrow'));
     item.append(row);
     return item;
@@ -316,18 +544,27 @@ function applyFilters() {
   const query = $('poi-search').value.trim().toLocaleLowerCase();
   const checked = [...$('filter-options').querySelectorAll(':checked')];
   const activeCategories = new Set(checked.map((input) => input.value));
-  const selection = checked.reduce((total, input) => total + categories.get(input.value).count, 0);
+  for (const point of points) point.visited = visitedKeys.has(point.key);
+  $('visited-count').textContent = points.filter((point) => point.visited).length.toLocaleString('zh-CN');
+  const matchingCategories = points.filter((point) => activeCategories.has(point.category.id) && (!excludeVisited || !point.visited));
+  const selection = matchingCategories.length;
   $('selection-count').textContent = `已选 ${selection.toLocaleString('zh-CN')} / ${points.length.toLocaleString('zh-CN')} 个点位`;
-  $('hide-all').disabled = !selection;
+  $('hide-all').disabled = checked.length === 0;
   $('show-all').disabled = checked.length === categories.size;
-  visiblePoints = points.filter((point) => activeCategories.has(point.category.id) && point.searchText.includes(query));
+  visiblePoints = matchingCategories.filter((point) => point.searchText.includes(query));
+  if (selectedPoint && !visiblePoints.includes(selectedPoint)) {
+    selectedPoint = null;
+    pointLabels.highlight(null);
+  }
   visibleCount = pageSize;
   $('points-scroll').scrollTop = 0;
   map.closePopup();
   pointLayer.clearLayers();
-  for (const point of visiblePoints) {
+  // Draw personal markers on top of the built-in point icons.
+  const drawOrder = [...visiblePoints.filter((point) => !point.custom), ...visiblePoints.filter((point) => point.custom)];
+  for (const point of drawOrder) {
     L.circleMarker(toMap(point), {
-      renderer: canvas, radius: markerRadius(point), sprite: point.category.sprite,
+      renderer: canvas, radius: markerRadius(point), sprite: point.visited ? point.category.visitedSprite : point.category.sprite,
       stroke: false, bubblingMouseEvents: false,
     }).on({
       click: () => showPoint(point),
@@ -362,11 +599,16 @@ function renderCategories() {
       checkbox.type = 'checkbox';
       checkbox.value = category.id;
       checkbox.checked = category.visible;
+      const count = dom('span', category.count.toLocaleString('zh-CN'), 'category-count');
+      if (category === customCategory) {
+        checkbox.id = 'custom-marker-filter';
+        count.id = 'custom-marker-count';
+      }
       label.append(
         checkbox,
         decorativeIcon(category.icon, 'category-icon'),
         dom('span', category.nameZh, 'category-name'),
-        dom('span', category.count.toLocaleString('zh-CN'), 'category-count'),
+        count,
       );
       section.append(label);
     }
@@ -380,6 +622,11 @@ function setAllCategories(checked) {
 }
 
 $('filters').addEventListener('change', applyFilters);
+$('exclude-visited').addEventListener('change', async () => {
+  const checked = $('exclude-visited').checked;
+  if (await persistProgress(points, visitedKeys, checked)) applyFilters();
+  else $('exclude-visited').checked = excludeVisited;
+});
 $('poi-search').addEventListener('input', () => {
   setSidebarView($('poi-search').value.trim() ? 'points' : 'categories');
   applyFilters();
@@ -408,14 +655,30 @@ async function loadData() {
     });
   }
   await prepareCategoryMarkers(categories.values(), icon);
-  points = data.points.map(([categoryId, chinese, english, x, y, z], id) => {
+  const catalogPoints = data.points.map(([categoryId, chinese, english, x, y, z], id) => {
     const category = categories.get(categoryId);
     overviewBounds.extend(toMap({ x, y }));
     return {
       id, category, name: chinese || english || category.nameZh, x, y, z,
+      // Catalog order can change between data imports. Identical records describe the same location.
+      key: `catalog:${JSON.stringify([categoryId, english || chinese, x, y, z])}`,
       searchText: `${chinese} ${english} ${category.nameZh} ${category.nameEn}`.toLocaleLowerCase(),
     };
   });
+  let progress = emptyProgress();
+  try {
+    progress = await loadMapProgress();
+    progressReady = true;
+  } catch (error) {
+    console.error('读取地图记录失败', error);
+    progressStatus('读取本地地图记录失败，请重新加载地图。');
+  }
+  visitedKeys = new Set(progress.visitedKeys);
+  excludeVisited = progress.excludeVisited;
+  $('exclude-visited').checked = excludeVisited;
+  const savedMarkers = progress.customMarkers.map(customPoint);
+  customCategory.count = savedMarkers.length;
+  points = [...savedMarkers, ...catalogPoints];
   for (const [name, x, y] of data.regions) {
     const label = dom('span', name);
     const className = name === '焦油区' ? 'region-label major-region' : 'region-label';
@@ -428,6 +691,7 @@ async function loadData() {
   $('catalog-status').hidden = true;
   $('poi-search').disabled = false;
   $('filters').disabled = false;
+  updateProgressControls();
   $('data-source').title = `点位快照 ${data.builtAt.slice(0, 10)}`;
   applyFilters();
 }

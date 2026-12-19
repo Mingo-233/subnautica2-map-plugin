@@ -62,7 +62,7 @@ flowchart LR
 | Win32 调用 | [`windows`](https://crates.io/crates/windows) crate（仅 `cfg(windows)` 编译） |
 | 插件 | `tauri-plugin-window-state`（记住位置大小）、`tauri-plugin-single-instance`（防多开）、`tauri-plugin-store` 或自写 JSON（配置） |
 | macOS 调试替代 | `tauri-plugin-global-shortcut`（仅 `cfg(not(windows))`，用 `Cmd+Shift+M` 模拟） |
-| 打包 | GitHub Actions `windows-latest` 产出 NSIS / MSI 安装包 |
+| 打包 | GitHub Actions `windows-latest` 产出带应用数据删除选项的 NSIS 安装包 |
 
 ---
 

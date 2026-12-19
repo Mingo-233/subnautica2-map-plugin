@@ -211,6 +211,7 @@ export function initSettings() {
 
   async function openSettings() {
     if (!modal.hidden || busy) return;
+    window.dispatchEvent(new Event('sn:settings-opening'));
     setStatus('');
     await invoke('set_settings_open', { open: true }).catch(() => {});
     try {

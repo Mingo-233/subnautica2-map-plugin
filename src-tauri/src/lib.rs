@@ -1,4 +1,5 @@
 mod config;
+mod map_progress;
 mod overlay;
 mod player_position;
 mod state;
@@ -171,6 +172,12 @@ pub fn run() {
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             overlay::show(app);
         }))
+        // Center the actual native window first, then let window-state restore saved geometry.
+        .plugin(
+            tauri::plugin::Builder::<_, ()>::new("overlay-position")
+                .on_window_ready(overlay::center_initial_window)
+                .build(),
+        )
         .plugin(
             tauri_plugin_window_state::Builder::default()
                 .with_state_flags(window_state_flags())
@@ -195,7 +202,9 @@ pub fn run() {
             install_position_bridge,
             install_ue4ss_archive,
             remove_position_bridge,
-            get_player_position
+            get_player_position,
+            map_progress::load_map_progress,
+            map_progress::save_map_progress
         ])
         .setup(|app| {
             // Tray-only app on macOS: no Dock icon.

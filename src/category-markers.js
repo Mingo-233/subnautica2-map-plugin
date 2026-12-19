@@ -3,7 +3,7 @@ import L from 'leaflet';
 export const LANDMARK_MARKER_RADIUS = 11;
 
 export function markerRadius(point) {
-  return point.category.groupEn === 'Locations' || point.category.groupEn === 'Communications' ? LANDMARK_MARKER_RADIUS : 9;
+  return point.custom || point.category.groupEn === 'Locations' || point.category.groupEn === 'Communications' ? LANDMARK_MARKER_RADIUS : 9;
 }
 
 export const CategoryMarkerCanvas = L.Canvas.extend({
@@ -33,11 +33,40 @@ async function makeSprite(icon, color) {
   return sprite;
 }
 
+function makeVisitedSprite(sprite) {
+  const visited = document.createElement('canvas');
+  visited.width = sprite.width;
+  visited.height = sprite.height;
+  const context = visited.getContext('2d');
+  context.globalAlpha = 0.55;
+  context.drawImage(sprite, 0, 0);
+  context.globalAlpha = 1;
+  context.beginPath();
+  context.arc(43, 43, 12, 0, 2 * Math.PI);
+  context.fillStyle = '#84e2d7';
+  context.fill();
+  context.strokeStyle = '#10242c';
+  context.lineWidth = 3;
+  context.stroke();
+  context.beginPath();
+  context.moveTo(37, 43);
+  context.lineTo(41, 47);
+  context.lineTo(49, 39);
+  context.lineCap = 'round';
+  context.lineJoin = 'round';
+  context.stroke();
+  return visited;
+}
+
 export async function prepareCategoryMarkers(categories, getIcon) {
   const sprites = new Map();
   await Promise.all([...categories].map(async (category) => {
     const key = `${category.icon} ${category.color}`;
-    if (!sprites.has(key)) sprites.set(key, makeSprite(getIcon(category.icon), category.color));
-    category.sprite = await sprites.get(key);
+    if (!sprites.has(key)) sprites.set(key, makeSprite(getIcon(category.icon), category.color).then((sprite) => ({
+      sprite, visitedSprite: makeVisitedSprite(sprite),
+    })));
+    const { sprite, visitedSprite } = await sprites.get(key);
+    category.sprite = sprite;
+    category.visitedSprite = visitedSprite;
   }));
 }

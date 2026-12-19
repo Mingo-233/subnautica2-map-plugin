@@ -76,11 +76,15 @@ export function createSmoothZoom(map) {
 
   L.DomEvent.on(container, 'wheel', onWheel);
   container.addEventListener('pointerdown', finish, true);
+  window.addEventListener('sn:mode-transition-start', finish);
+  window.addEventListener('sn:mode-changed', finish);
   map.on('movestart zoomstart resize', finish);
   map.on('unload', () => {
     cancelAnimationFrame(frame);
     L.DomEvent.off(container, 'wheel', onWheel);
     container.removeEventListener('pointerdown', finish, true);
+    window.removeEventListener('sn:mode-transition-start', finish);
+    window.removeEventListener('sn:mode-changed', finish);
     map.off('movestart zoomstart resize', finish);
   });
 

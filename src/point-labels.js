@@ -60,8 +60,9 @@ export function createPointLabels(map, toMap, onSelect) {
     projected.sort((a, b) => a.priority - b.priority);
 
     for (const { point, location, x, y, radius } of projected) {
-      if (!textWidths.has(point.name)) textWidths.set(point.name, Math.ceil(context.measureText(point.name).width) + 10);
-      const textWidth = textWidths.get(point.name);
+      const name = point.visited ? `✓ ${point.name}` : point.name;
+      if (!textWidths.has(name)) textWidths.set(name, Math.ceil(context.measureText(name).width) + 10);
+      const textWidth = textWidths.get(name);
       const width = Math.min(textWidth, size.x < 500 ? 160 : 230);
       const top = y - LABEL_HEIGHT / 2;
       const leftPositions = [x + radius + LABEL_GAP, x - radius - LABEL_GAP - width];
@@ -71,11 +72,11 @@ export function createPointLabels(map, toMap, onSelect) {
         if (occupied.some((other) => overlaps(box, other))) continue;
 
         const text = document.createElement('span');
-        text.textContent = point.name;
+        text.textContent = name;
         L.marker(location, {
           pane: 'pointLabels', keyboard: false, bubblingMouseEvents: false,
           icon: L.divIcon({
-            className: 'map-point-label', html: text,
+            className: point.visited ? 'map-point-label is-visited' : 'map-point-label', html: text,
             iconSize: [width, LABEL_HEIGHT], iconAnchor: [x - left, LABEL_HEIGHT / 2],
           }),
         }).on({
@@ -101,7 +102,7 @@ export function createPointLabels(map, toMap, onSelect) {
   function showHover(point) {
     if (drawn.has(point)) return;
     const text = document.createElement('span');
-    text.textContent = point.name;
+    text.textContent = point.visited ? `${point.name} · 已去过` : point.name;
     tooltip.setLatLng(toMap(point)).setContent(text).addTo(map);
   }
 

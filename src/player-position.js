@@ -100,7 +100,9 @@ export function initPlayerPosition(map, toMap) {
     const heading = marker.getElement()?.querySelector('.player-heading');
     if (heading) {
       heading.hidden = !Number.isFinite(pose.yaw);
-      if (!heading.hidden) heading.style.transform = `rotate(${pose.yaw.toFixed(1)}deg)`;
+      // UE yaw starts at +X (right on the map) and turns toward +Y (down).
+      // The marker arrow starts at the top, so rotate it an extra quarter turn.
+      if (!heading.hidden) heading.style.transform = `rotate(${(pose.yaw + 90).toFixed(1)}deg)`;
     }
 
     const tooltip = `当前位置 · X ${Math.round(pose.x)}  Y ${Math.round(pose.y)} · ${formatDepth(pose.z)}`;
@@ -183,6 +185,7 @@ export function initPlayerPosition(map, toMap) {
     if (minimap) requestAnimationFrame(updateMinimapView);
   });
   map.on('resize', updateMinimapView);
+  window.addEventListener('sn:layout-settled', updateMinimapView);
 
   window.addEventListener('sn:mode-changed', (event) => {
     minimap = event.detail?.mode === 'view';

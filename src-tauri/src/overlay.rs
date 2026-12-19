@@ -10,7 +10,7 @@ use std::sync::Mutex;
 use tauri::webview::{NewWindowResponse, PageLoadEvent};
 use tauri::{
     AppHandle, Manager, PhysicalPosition, PhysicalSize, Url, WebviewUrl, WebviewWindow,
-    WebviewWindowBuilder,
+    WebviewWindowBuilder, Window,
 };
 use tauri_plugin_opener::OpenerExt;
 
@@ -87,6 +87,43 @@ pub fn get(app: &AppHandle) -> Option<WebviewWindow> {
     app.get_webview_window(LABEL)
 }
 
+/// Runs on the realized native window before the window-state plugin restores saved bounds.
+pub fn center_initial_window(window: Window) {
+    if window.label() != LABEL {
+        return;
+    }
+    if let Err(err) = center_on_primary_monitor(&window) {
+        eprintln!("could not center initial map window: {err}");
+    }
+}
+
+fn center_on_primary_monitor(window: &Window) -> tauri::Result<()> {
+    let monitor = window
+        .primary_monitor()?
+        .or_else(|| window.current_monitor().ok().flatten());
+    let Some(monitor) = monitor else {
+        return Ok(());
+    };
+    let area = monitor.work_area();
+    let centered_position = |size: PhysicalSize<u32>| {
+        PhysicalPosition::new(
+            area.position.x + (area.size.width as i32 - size.width as i32) / 2,
+            area.position.y + (area.size.height as i32 - size.height as i32) / 2,
+        )
+    };
+
+    // Use actual outer bounds and physical pixels, including native decorations.
+    let size = window.outer_size()?;
+    window.set_position(centered_position(size))?;
+
+    // Moving between monitors can change the native window size due to DPI scaling.
+    let actual_size = window.outer_size()?;
+    if actual_size != size {
+        window.set_position(centered_position(actual_size))?;
+    }
+    Ok(())
+}
+
 pub fn create(app: &AppHandle, cfg: &Config) -> tauri::Result<()> {
     let dev_origin = if cfg!(debug_assertions) {
         app.config().build.dev_url.as_ref().map(|u| u.origin().ascii_serialization())
@@ -106,6 +143,7 @@ pub fn create(app: &AppHandle, cfg: &Config) -> tauri::Result<()> {
         .focusable(true)
         .resizable(true)
         .inner_size(900.0, 700.0)
+        .center() // initial placement on the primary monitor before native centering
         .min_inner_size(240.0, 180.0)
         .initialization_script(init_script(cfg))
         .on_navigation(move |url| {
@@ -141,6 +179,7 @@ pub fn create(app: &AppHandle, cfg: &Config) -> tauri::Result<()> {
     }
 
     apply_mode(&win, INTERACT.load(Ordering::Relaxed));
+    sync_page(&win);
     Ok(())
 }
 
@@ -149,8 +188,16 @@ fn sync_page(w: &WebviewWindow) {
     let app = w.app_handle();
     let opacity = app.state::<AppState>().config().clamped_opacity();
     let mode = if INTERACT.load(Ordering::Relaxed) { "interact" } else { "view" };
+    let viewport = match (w.inner_size(), w.scale_factor()) {
+        (Ok(size), Ok(scale)) => format!(
+            "{{width: {}, height: {}}}",
+            f64::from(size.width) / scale,
+            f64::from(size.height) / scale
+        ),
+        _ => "null".to_string(),
+    };
     let _ = w.eval(format!(
-        "window.__snOverlay && (window.__snOverlay.setOpacity({opacity}), window.__snOverlay.setMode('{mode}'));"
+        "window.__snOverlay && (window.__snOverlay.setOpacity({opacity}), window.__snOverlay.setMode('{mode}', {viewport}));"
     ));
 }
 
@@ -289,13 +336,16 @@ fn apply_mode(w: &WebviewWindow, interact: bool) {
 
     #[cfg(windows)]
     let _ = w.set_focusable(interact);
-    sync_page(w);
 }
 
 pub fn set_interact(app: &AppHandle, interact: bool) {
     let prev = INTERACT.swap(interact, Ordering::Relaxed);
     if let Some(w) = get(app) {
         let visible = w.is_visible().unwrap_or(false);
+        if prev != interact {
+            // Cover the page before changing the native window geometry.
+            let _ = w.eval("window.__snOverlay?.beginModeTransition();");
+        }
         #[cfg(windows)]
         if interact && visible {
             if let Some(Foreground::Game(hwnd)) = foreground() {
@@ -326,6 +376,8 @@ pub fn set_interact(app: &AppHandle, interact: bool) {
         } else {
             apply_mode(&w, false);
         }
+        // Send the final mode and the target viewport after resizing the window.
+        sync_page(&w);
     }
     crate::tray::sync(app);
 }

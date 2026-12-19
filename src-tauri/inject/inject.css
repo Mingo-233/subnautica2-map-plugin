@@ -35,10 +35,14 @@ html.sn-mode-interact #__sn-badge {
   display: block;
 }
 
+html.sn-mode-loading #__sn-badge { display: none; }
+html.sn-mode-loading #mode-loading { display: grid; }
+
 html.sn-mode-view .app-header,
 html.sn-mode-view .layers-panel,
 html.sn-mode-view .ruler-panel,
 html.sn-mode-view .map-controls,
+html.sn-mode-view .marker-hint,
 html.sn-mode-view .settings-backdrop {
   display: none !important;
 }

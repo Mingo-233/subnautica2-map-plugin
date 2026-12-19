@@ -64,7 +64,9 @@ npm run build:win
 
 ### 方式二：GitHub Actions
 
-推送 `v*` tag 或手动触发 GitHub Actions 里的 `build-windows`，在 Artifacts 下载 NSIS / MSI 安装包。
+推送 `v*` tag 或手动触发 GitHub Actions 里的 `build-windows`，在 Artifacts 下载 NSIS 安装包。
+
+Windows 卸载时默认保留应用数据，包括自定义标记、已去过记录和设置。重新安装后可继续使用。若要彻底删除本地应用数据，请在卸载确认页勾选「删除应用程序数据」。
 
 ## 目录
 

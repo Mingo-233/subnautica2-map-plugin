@@ -37,6 +37,9 @@
           <div class="section-heading">
             <span class="heading-icon" data-icon="map-pin" aria-hidden="true"></span>
             <h2 id="layers-title">地图点位</h2>
+            <button class="ghost-button marker-add-button" id="marker-add" type="button" aria-pressed="false" disabled>
+              <span data-icon="map-pin-plus" aria-hidden="true"></span>添加标记
+            </button>
           </div>
           <div class="search-field">
             <label class="sr-only" for="poi-search">搜索点位</label>
@@ -47,6 +50,12 @@
             <button id="show-all" type="button" disabled><span data-icon="eye" aria-hidden="true"></span>全部显示</button>
             <button id="hide-all" type="button" disabled><span data-icon="eye-off" aria-hidden="true"></span>全部隐藏</button>
           </div>
+          <label class="visited-filter">
+            <input type="checkbox" id="exclude-visited" disabled>
+            <span>排除已去过的标记</span>
+            <span class="visited-count" id="visited-count">0</span>
+          </label>
+          <p class="progress-status" id="progress-status" role="status" hidden></p>
         </div>
         <div class="sidebar-views" role="group" aria-label="点位浏览方式">
           <button type="button" id="show-categories" aria-pressed="true" aria-controls="category-scroll">分类</button>
@@ -80,6 +89,12 @@
         <div id="map" aria-label="深海迷航 2 地图，支持拖动与缩放"></div>
         <div class="chart-compass" aria-label="地图上方为北">
           <span>N</span><span data-icon="navigation" aria-hidden="true"></span>
+        </div>
+        <div class="marker-hint" id="marker-hint" hidden>
+          <span>点击地图上的位置添加标记</span>
+          <button class="icon-button" id="marker-stop" type="button" aria-label="退出添加标记" title="退出添加标记">
+            <span data-icon="x" aria-hidden="true"></span>
+          </button>
         </div>
         <section class="ruler-panel" id="ruler" aria-labelledby="ruler-title" hidden>
           <div class="ruler-heading section-heading">
@@ -119,6 +134,7 @@
             <div class="player-readout" id="player-readout" aria-live="polite" hidden>玩家位置：等待游戏坐标…</div>
           </div>
           <div class="map-controls" aria-label="地图控制">
+            <button class="icon-button" id="marker-add-map" type="button" title="添加自定义标记" aria-label="添加自定义标记" aria-pressed="false" disabled><span data-icon="map-pin-plus" aria-hidden="true"></span></button>
             <button class="icon-button" id="locate-player" type="button" title="定位并跟随玩家" aria-label="定位并跟随玩家" aria-pressed="false" hidden><span data-icon="navigation" aria-hidden="true"></span></button>
             <button class="icon-button" id="overview" type="button" title="地图全览" aria-label="地图全览"><span data-icon="locate" aria-hidden="true"></span></button>
             <div class="zoom-controls">
@@ -129,6 +145,30 @@
         </div>
       </section>
     </main>
+
+    <div class="settings-backdrop" id="marker-modal" hidden>
+      <section class="settings-dialog" role="dialog" aria-modal="true" aria-labelledby="marker-title">
+        <div class="settings-header section-heading">
+          <span class="heading-icon" data-icon="map-pin-plus" aria-hidden="true"></span>
+          <h2 id="marker-title">添加自定义标记</h2>
+          <button class="icon-button" id="marker-close" type="button" aria-label="关闭标记窗口"><span data-icon="x" aria-hidden="true"></span></button>
+        </div>
+        <form class="settings-form" id="marker-form">
+          <div class="settings-body">
+            <p class="marker-coordinates" id="marker-coordinates"></p>
+            <div class="setting-field">
+              <label for="marker-name">标记名称</label>
+              <input class="setting-input" id="marker-name" type="text" required maxlength="60" autocomplete="off">
+            </div>
+          </div>
+          <p class="settings-status is-error" id="marker-status" role="status" hidden></p>
+          <div class="settings-footer marker-form-actions">
+            <button class="clear-button" id="marker-cancel" type="button">取消</button>
+            <button class="primary-button" id="marker-save" type="submit">保存标记</button>
+          </div>
+        </form>
+      </section>
+    </div>
 
     <div class="settings-backdrop" id="settings-modal" hidden>
       <section class="settings-dialog" role="dialog" aria-modal="true" aria-labelledby="settings-title">
@@ -249,6 +289,10 @@
           </div>
         </form>
       </section>
+    </div>
+    <div id="mode-loading" class="mode-loading" role="status" aria-live="polite">
+      <span class="mode-loading-spinner" aria-hidden="true"></span>
+      <span>正在切换地图模式…</span>
     </div>
     <script type="module" src="/src/main.js"></script>
   </body>
