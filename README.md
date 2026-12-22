@@ -1,8 +1,9 @@
 # Subnautica Map Overlay
 
-在《深海迷航 2》上按 **M** 弹出置顶悬浮的地图（Tauri 2，Windows 用）。整体方案见 [DESIGN.md](DESIGN.md)。
+在《深海迷航 2》上按 **M** 弹出置顶悬浮的离线互动地图（Tauri 2，Windows 用）。
 
-悬浮窗内置互动地图，支持离线查看底图、筛选和搜索点位，以及 A/B 两点测距。地图操作和数据来源见 [地图说明](MAP.md)。
+- **玩家使用指南**：安装、快捷键、小地图模式与实时定位配置见 [使用指南 (GUIDE.md)](GUIDE.md)
+- **地图功能与数据来源**：分类筛选、中英文搜索、A/B 测距、自定义标记、已去过记录见 [地图说明 (MAP.md)](MAP.md)
 
 ## 开发（macOS）
 
@@ -71,18 +72,29 @@ Windows 卸载时默认保留应用数据，包括自定义标记、已去过记
 ## 目录
 
 ```
-index.html                    互动地图入口
-src/                          地图逻辑与样式
-public/map/                   离线地形与点位数据
-src-tauri/inject/             注入页面的 CSS / JS（透明度、操作模式提示）
-src-tauri/src/lib.rs          Builder、插件、setup
-src-tauri/src/overlay.rs      悬浮窗：创建、显示/隐藏、小地图/操作模式、透明度、外链拦截
-src-tauri/src/tray.rs         托盘菜单
-src-tauri/src/config.rs       配置读写、按键名 → VK
-src-tauri/src/hook_windows.rs Windows 低级键盘钩子 + 前台窗口检测
-src-tauri/src/win_util.rs     从 Win32 窗口查询进程 exe 名
+GUIDE.md                          玩家使用指南
+MAP.md                            地图功能与数据来源说明
+AGENTS.md                         AI 编码助手项目说明
+index.html                        互动地图入口
+src/                              地图逻辑、点位、测距、实时定位与设置界面
+public/map/                       离线地形与点位数据
+tools/ue4ss/                      UE4SS 安装包与说明（不打入应用安装包）
+src-tauri/inject/                 注入页面的 CSS / JS（透明度、操作模式提示）
+src-tauri/bridge/main.lua         UE4SS 玩家坐标采集脚本
+src-tauri/src/lib.rs              Builder、插件、setup 与 Tauri 命令
+src-tauri/src/overlay.rs          悬浮窗：创建、显示/隐藏、小地图/操作模式、透明度
+src-tauri/src/tray.rs             托盘菜单
+src-tauri/src/config.rs           配置读写、按键名 → VK
+src-tauri/src/state.rs            运行时共享状态
+src-tauri/src/map_progress.rs     自定义标记与已去过点位持久化
+src-tauri/src/ue4ss.rs            游戏目录扫描、UE4SS 解压安装与脚本写入
+src-tauri/src/player_position.rs  实时玩家坐标轮询与事件推送
+src-tauri/src/hook_windows.rs     Windows 低级键盘钩子 + 前台窗口检测
+src-tauri/src/win_util.rs         从 Win32 窗口查询进程 exe 名与路径
+src-tauri/src/foreground_mac.rs   macOS 调试用前台应用检测
 src-tauri/src/hotkey_fallback.rs  macOS 调试用快捷键
-scripts/gen_icon.py           生成占位图标（之后 `npx tauri icon scripts/app-icon.png`）
+scripts/import-map.py             底图与点位快照更新脚本
+scripts/gen_icon.py               生成占位图标（之后 `npx tauri icon scripts/app-icon.png`）
 ```
 
 ## 当前是占位的部分
